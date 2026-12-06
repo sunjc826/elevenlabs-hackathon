@@ -8,6 +8,10 @@ The current owner-directed build is a **narrated incident post-mortem deck** in 
 
 The repository includes a [narrated-explanations skill](.agents/skills/narrated-explanations/SKILL.md) for authoring and auditing audio-led reviews, plus the [narrated-deck Vue library](packages/narrated-deck/README.md) for playback, synchronized visual components and manifest validation. The incident deck consumes the library; a separate queue example demonstrates reuse without Slidev or ElevenLabs. These are reusable mechanics, not a commitment to the incident story or Last Train as a product.
 
+## Learning pages
+
+The [visual-explanations skill](.agents/skills/visual-explanations/SKILL.md) builds single-file learning artifacts from a dependency-free kit: annotated side-by-side code, step-through walkthroughs and value traces. Its custom elements are the base layer; the narrated-deck library can host the same elements when an explanation needs audio. Every page made with the skill is kept in [`visualizations/`](visualizations/README.md), an untidy-on-purpose dump of sources and assembled pages.
+
 ## Existing demo: Last Train
 
 A phone-first branching audio mystery demonstrating ElevenLabs narration, generated ambience, and Cloudflare hosting. Nine narrated scenes and four endings. These demonstrate a possible format, not a product commitment.

@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Async FIFO line by line</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one grid row per idea; the source on the left reads as one unbroken listing, its explanation sits beside it. Stripe colour = category. */
+:root{--bg:#f3f5f8;--surface:#ffffff;--code:#e9edf2;--ink:#1a2330;--muted:#5a6676;--line:#d5dbe3;--hover:#dfe6ee;--accent:#0a6c8f;
+--vx-teal:#0a6c8f;--vx-magenta:#8b2d76;--vx-amber:#8a5a00;--vx-green:#2d6e3e;--vx-blue:#2f55b5;--vx-red:#a8323a;--vx-violet:#6541a8;
+--sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#11151b;--surface:#181d25;--code:#0d1116;--ink:#e2e7ee;--muted:#93a0b1;--line:#2a323d;--hover:#1c232d;--accent:#5cc4e6;
+--vx-teal:#5cc4e6;--vx-magenta:#e391d1;--vx-amber:#e6b450;--vx-green:#7fcf8f;--vx-blue:#8eabf5;--vx-red:#f08a8f;--vx-violet:#b79cf0}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#11151b;--surface:#181d25;--code:#0d1116;--ink:#e2e7ee;--muted:#93a0b1;--line:#2a323d;--hover:#1c232d;--accent:#5cc4e6;
+--vx-teal:#5cc4e6;--vx-magenta:#e391d1;--vx-amber:#e6b450;--vx-green:#7fcf8f;--vx-blue:#8eabf5;--vx-red:#f08a8f;--vx-violet:#b79cf0}
+
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
+code,pre,kbd{font-family:var(--mono)}
+a{color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* Page chrome */
+.vx-page{max-width:1320px;margin:0 auto;padding:28px 20px 56px;display:flex;flex-direction:column;gap:22px}
+.vx-header h1{font-size:26px;font-weight:600;margin:0 0 6px;text-wrap:balance}
+.vx-header p{margin:0;color:var(--muted);max-width:68ch}
+.vx-page h2{font-size:17px;font-weight:600;margin:0;text-wrap:balance}
+.vx-page :not(pre)>code{font-size:.87em;background:var(--code);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.vx-prose{max-width:68ch}
+.vx-prose p{margin:0 0 10px}
+
+/* Cards: short standalone rules or takeaways */
+.vx-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.vx-cards>h2{grid-column:1/-1}
+.vx-cards>div{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;font-size:14px}
+.vx-cards h3{font-size:14.5px;font-weight:600;margin:0 0 4px}
+.vx-cards p{margin:0;color:var(--muted)}
+.vx-cards p+p{margin-top:6px}
+.vx-cards code{color:var(--ink)}
+
+/* vx-code: annotated listing */
+vx-code,vx-trace,vx-steps,vx-step{display:block}
+vx-code>script,vx-trace>script{display:none}
+.vx-legend{display:flex;flex-wrap:wrap;gap:8px 20px;margin:0 0 12px;font-size:13.5px;color:var(--muted)}
+.vx-legend span{display:inline-flex;align-items:center;gap:8px}
+.vx-legend i{width:4px;height:16px;border-radius:2px;background:var(--cat,var(--line))}
+.vx-listing{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface)}
+.vx-row{display:grid;grid-template-columns:var(--vx-cols);border-left:4px solid var(--cat,var(--line));transition:opacity .15s}
+.vx-row+.vx-row .vx-note{border-top:1px solid var(--line)}
+.vx-row:hover .vx-cell,.vx-row.is-active .vx-cell{background:var(--hover)}
+.has-active .vx-row:not(.is-active):not(.vx-heads){opacity:.42}
+.vx-cell{min-width:0}
+.vx-codecell{background:var(--code);font-family:var(--mono);font-size:12.5px;line-height:1.7;padding:6px 14px 6px 0}
+.vx-codecell+.vx-codecell{border-left:1px solid var(--line)}
+.vx-l{display:block;position:relative;white-space:pre-wrap;overflow-wrap:anywhere;padding-left:3.4em;min-height:1.7em}
+.vx-l::before{content:attr(data-n);position:absolute;left:0;width:2.5em;text-align:right;color:var(--muted);opacity:.7;font-variant-numeric:tabular-nums}
+.vx-l .k{font-weight:500;color:var(--cat,var(--ink))}
+.vx-l .c{color:var(--muted)}
+.vx-note{padding:8px 16px 10px;font-size:14px}
+.vx-note p{margin:0 0 6px}
+.vx-note p:last-child{margin:0}
+.vx-row:hover .vx-note code,.vx-row.is-active .vx-note code{background:var(--surface)}
+.vx-tag{display:block;font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--cat,var(--muted));margin-bottom:4px}
+.vx-heads{border-bottom:1px solid var(--line)}
+.vx-heads .vx-cell{padding:7px 16px;font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--surface)!important}
+@media (max-width:820px){
+  .vx-row{grid-template-columns:minmax(0,1fr)}
+  .vx-row+.vx-row .vx-note{border-top:0}
+  .vx-note{border-bottom:1px solid var(--line)}
+  .vx-codecell+.vx-codecell{border-left:0;border-top:1px solid var(--line)}
+  .vx-heads{display:none}
+}
+
+/* vx-steps: walkthrough controller */
+vx-steps{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 16px 14px;display:flex;flex-direction:column;gap:10px}
+vx-steps{position:sticky;top:8px;z-index:2;box-shadow:0 6px 18px -12px rgb(0 0 0 / .45);max-height:46vh;overflow-y:auto}
+.vx-steps-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.vx-steps-bar button{font:inherit;font-size:14px;line-height:1;min-width:34px;height:30px;padding:0 10px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.vx-steps-bar button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.vx-steps-bar button:disabled{opacity:.4;cursor:default}
+.vx-steps-bar button:focus-visible,vx-steps:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.vx-count{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:3.6em;text-align:center}
+.vx-steps-title{font-weight:600;font-size:15px}
+.vx-steps-hint{margin-left:auto;font-size:12.5px;color:var(--muted)}
+vx-step{font-size:14.5px;max-width:78ch}
+vx-step[hidden]{display:none}
+vx-step p{margin:0 0 6px}
+vx-step p:last-child{margin:0}
+
+/* vx-trace: values over steps */
+.vx-trace-wrap{overflow-x:auto}
+vx-trace table{border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.vx-trace-caption{font-size:12.5px;color:var(--muted);margin-bottom:4px}
+vx-trace th,vx-trace td{padding:3px 14px 3px 0;text-align:left;white-space:nowrap}
+vx-trace th{font-size:11.5px;font-weight:600;letter-spacing:.05em;color:var(--muted);border-bottom:1px solid var(--line)}
+vx-trace td{font-family:var(--mono);transition:opacity .15s}
+vx-trace td:first-child{font-family:var(--sans);color:var(--muted)}
+vx-trace tr.is-future td{opacity:.28}
+vx-trace tr.is-current td{color:var(--ink);font-weight:500}
+vx-trace tr.is-current td:first-child::before{content:"▸ ";color:var(--accent)}
+vx-trace tr.is-current td.is-changed{color:var(--accent)}
+</style>
+</head>
+<body>
+<main class="vx-page">
+
+<header class="vx-header">
+<h1>Async FIFO line by line</h1>
+<p>The full module is on the left, in order and unmodified. Each note on the right explains the lines beside it. Examples use <code>AW = 2</code>: 4 slots and 3-bit pointers. Step through the panel below to watch the write side fill the FIFO.</p>
+</header>
+
+<vx-steps for="fifo fill">
+<vx-step title="Four pushes with the reader idle">
+<p>The module has just left reset with <code>AW = 2</code>. The reader never pops, so the write side's synchronized copy <code>rgray_w2</code> stays <code>000</code> throughout. Step forward one clock edge at a time.</p>
+</vx-step>
+<vx-step title="Edge 1: the pointer advances" focus="wbin-nx commit" row="2">
+<p><code>winc</code> is high and <code>wfull</code> is low, so <code>wbin_nx</code> is 0 + 1. The edge commits it: <code>wbin</code> becomes 1 and the word lands in slot 0.</p>
+</vx-step>
+<vx-step title="Edge 2: Gray changes one bit" focus="wgray-nx" row="3">
+<p>Binary 1 to 2 flips two bits (<code>001</code> to <code>010</code>). The Gray copy moves from <code>001</code> to <code>011</code>, a single bit, which is what makes it safe to sample from the other clock.</p>
+</vx-step>
+<vx-step title="Edge 3: the third word is stored" focus="store" row="4">
+<p>Before this edge <code>wbin</code> is 2, so the word goes to slot 2. The pointer then moves to 3, Gray <code>010</code>.</p>
+</vx-step>
+<vx-step title="Edge 4: full rises" focus="full" row="5">
+<p><code>wgray_nx</code> is the Gray code of 4, <code>110</code>. The read pointer <code>000</code> with its top two bits flipped is also <code>110</code>. They match, so <code>wfull</code> goes high on the same edge that fills the last slot.</p>
+</vx-step>
+<vx-step title="Edge 5: the push is ignored" focus="wbin-nx store" row="6">
+<p><code>winc &amp; ~wfull</code> is now 0. The pointer stays at 4, nothing is written, and <code>wfull</code> stays high until the reader's progress arrives through the synchronizer.</p>
+</vx-step>
+<vx-trace id="fill" caption="Write-side state after each rising edge of `wclk`, with `winc` held high">
+<script type="text/plain">
+Edge  | wbin | wgray | Words stored | wfull
+reset | 0    | 000   | 0            | 0
+1     | 1    | 001   | 1            | 0
+2     | 2    | 011   | 2            | 0
+3     | 3    | 010   | 3            | 0
+4     | 4    | 110   | 4            | 1
+5     | 4    | 110   | 4            | 1
+</script>
+</vx-trace>
+</vx-steps>
+
+<vx-code id="fifo" lang="verilog">
+<script type="text/plain">
+§legend write teal Runs in the write clock domain
+§legend read magenta Runs in the read clock domain
+§legend - - Shared or structural
+§ | Parameters
+module async_fifo #(parameter DW = 8, AW = 4) (   // AW >= 2
+§§
+`DW` is the data width: bits per stored word. `AW` is the address width: the FIFO holds 2^AW^ words, so the defaults give 16 bytes.
+
+`AW` must be at least 2 because the full test further down slices off the top two pointer bits.
+§ write | Write ports
+    input  wire          wclk, wrst_n, winc,
+    input  wire [DW-1:0] wdata,
+    output reg           wfull,
+§§
+`wclk` is the write clock. `wrst_n` resets the write side when low. `winc` is held high for a cycle to push a word.
+
+`wdata` is the word to store.
+
+`wfull` is high when there is no room. Pushes are ignored while it is high.
+§ read | Read ports
+    input  wire          rclk, rrst_n, rinc,
+    output wire [DW-1:0] rdata,
+    output reg           rempty
+);
+§§
+`rclk` is the read clock, unrelated to `wclk`. `rrst_n` resets the read side when low. `rinc` is held high for a cycle to pop a word.
+
+`rdata` always shows the oldest word. It is valid whenever `rempty` is low.
+
+`rempty` is high when there is nothing to read. Pops are ignored while it is high.
+§ | Storage
+    reg [DW-1:0] mem [0:(1<<AW)-1];
+§§
+The memory: 2^AW^ words of `DW` bits each. It has no reset, because the pointers decide which slots hold valid data.
+§ | Pointers
+    reg [AW:0] wbin, wgray, rbin, rgray;            // one extra bit for full/empty
+§§
+`wbin` and `rbin` are binary pointers, used to address the memory and to count.
+
+`wgray` and `rgray` are Gray-coded copies. These are the versions the other clock domain samples.
+
+Each is `AW+1` bits: the address plus one wrap bit, so that full and empty look different.
+§ write
+    (* ASYNC_REG = "TRUE" *) reg [AW:0] rgray_w1, rgray_w2;  // rptr in wclk domain
+§§
+Two-flop synchronizer that brings the read pointer into the write domain. `rgray_w2` is the copy the write side trusts.
+
+`ASYNC_REG` tells Xilinx tools to place the two flops next to each other. Other tools ignore it.
+§ read
+    (* ASYNC_REG = "TRUE" *) reg [AW:0] wgray_r1, wgray_r2;  // wptr in rclk domain
+
+§§
+The mirror image: the write pointer brought into the read domain. `wgray_r2` is the copy the read side trusts.
+§ write #wbin-nx | Write side
+    // ---- write domain ----
+    wire [AW:0] wbin_nx  = wbin + (winc & ~wfull);
+§§
+The write pointer's value after the coming clock edge. It adds 1 if a push is requested and there is room. Otherwise it adds 0 and the pointer stays put.
+§ write #wgray-nx
+    wire [AW:0] wgray_nx = (wbin_nx >> 1) ^ wbin_nx;
+
+§§
+The same next value converted to Gray code: each bit is XORed with the bit above it. Consecutive Gray values differ in exactly one bit.
+§ write #store
+    always @(posedge wclk) if (winc && !wfull) mem[wbin[AW-1:0]] <= wdata;
+
+§§
+On an accepted push, store the word in the slot the current pointer names.
+
+Only the low `AW` bits are used as the address. The wrap bit is left out.
+§ write
+    always @(posedge wclk or negedge wrst_n)
+§§
+Everything in this block updates on the rising edge of `wclk`.
+
+`or negedge wrst_n` makes the reset asynchronous: it takes effect the moment `wrst_n` goes low, without waiting for a clock edge.
+§ write
+        if (!wrst_n) begin
+            wbin <= 0; wgray <= 0; wfull <= 1'b0; rgray_w1 <= 0; rgray_w2 <= 0;
+§§
+Reset. The write pointer returns to slot 0 in both encodings, and `wfull` is cleared because an empty FIFO is not full.
+
+The synchronizer is cleared too, so the write side believes the read pointer is also at 0.
+§ write
+        end else begin
+            {rgray_w2, rgray_w1} <= {rgray_w1, rgray};
+§§
+Normal operation. This line is the synchronizer written compactly. It means `rgray_w1 <= rgray` and `rgray_w2 <= rgray_w1`, so the read pointer moves one flop further each clock.
+§ write #commit
+            wbin  <= wbin_nx;
+            wgray <= wgray_nx;
+§§
+Commit the next pointer value and its Gray copy. `wgray` is the register the read side samples.
+§ write #full
+            // full: pointers equal except the top two Gray bits inverted
+            wfull <= (wgray_nx == {~rgray_w2[AW:AW-1], rgray_w2[AW-2:0]});
+§§
+Set `wfull` if the write pointer will be exactly one full lap ahead of the read pointer. In Gray code, one lap ahead looks like: top two bits flipped, the rest identical.
+
+Example: read pointer 1 is Gray `001`, write pointer 5 is Gray `111`. Flip the top two bits of `001` and you get `111`, so the FIFO is full.
+§ write
+        end
+
+§§
+End of the write-side block.
+§ read | Read side
+    // ---- read domain ----
+    wire [AW:0] rbin_nx  = rbin + (rinc & ~rempty);
+§§
+The read pointer's value after the coming clock edge. It adds 1 if a pop is requested and there is data. Otherwise the pointer stays put.
+§ read
+    wire [AW:0] rgray_nx = (rbin_nx >> 1) ^ rbin_nx;
+
+§§
+The same next value converted to Gray code.
+§ read
+    assign rdata = mem[rbin[AW-1:0]];
+
+§§
+The slot the read pointer names is always driven onto `rdata`. No clock is involved, so the oldest word is visible before you ask for it. `rinc` then moves on to the next one.
+§ read
+    always @(posedge rclk or negedge rrst_n)
+§§
+Everything in this block updates on the rising edge of `rclk`, with an asynchronous reset on `rrst_n`.
+§ read
+        if (!rrst_n) begin
+            rbin <= 0; rgray <= 0; rempty <= 1'b1; wgray_r1 <= 0; wgray_r2 <= 0;
+§§
+Reset. The read pointer returns to slot 0, and `rempty` is set because a freshly reset FIFO has nothing in it.
+
+The synchronizer is cleared, so the read side believes the write pointer is also at 0.
+§ read
+        end else begin
+            {wgray_r2, wgray_r1} <= {wgray_r1, wgray};
+§§
+Normal operation. The synchronizer for the write pointer: `wgray_r1 <= wgray` and `wgray_r2 <= wgray_r1`.
+§ read
+            rbin   <= rbin_nx;
+            rgray  <= rgray_nx;
+§§
+Commit the next pointer value and its Gray copy. `rgray` is the register the write side samples.
+§ read
+            rempty <= (rgray_nx == wgray_r2);
+§§
+Set `rempty` if the read pointer will have caught up with the write pointer. Identical pointers, wrap bit included, mean nothing is left to read.
+
+Example: both pointers at 3 are Gray `010`, so the FIFO is empty.
+§ read
+        end
+§§
+End of the read-side block.
+§
+endmodule
+§§
+End of the module.
+</script>
+</vx-code>
+
+<section class="vx-cards">
+<h2>Three rules the notes rely on</h2>
+<div><h3>All <code>&lt;=</code> assignments in a block happen together</h3>
+<p>Every right-hand side is read using the values from before the clock edge, then all registers update at once. That is why the synchronizer line works as a shift, and why <code>wfull</code> is computed from the old <code>rgray_w2</code>.</p></div>
+<div><h3>The flags compare the next pointer, not the current one</h3>
+<p>The flag and the pointer update on the same edge. Using the <code>_nx</code> value makes <code>wfull</code> rise on the edge that fills the last slot and <code>rempty</code> rise on the edge that pops the last word. Using the current value would make each flag one cycle late.</p></div>
+<div><h3>Each flag is set promptly and cleared late</h3>
+<p>A side knows its own pointer exactly, so it sees itself hit full or empty at once. It learns about the other side's progress only after the two-flop delay. The FIFO may look fuller or emptier than it is for a few cycles, and never the reverse.</p></div>
+</section>
+
+</main>
+<script>
+// Visual-explanations kit. Dependency-free custom elements; inline this at the END of <body>,
+// after the elements it upgrades, so their children are already parsed.
+(() => {
+  const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+
+  // Inline markup for notes: `code`, **strong**, *em*, ^sup^. Code spans are left untouched.
+  const inline = s => s.split('`').map((part, i) => i % 2
+    ? `<code>${esc(part)}</code>`
+    : esc(part)
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\*([^*\s][^*]*)\*/g, '<em>$1</em>')
+      .replace(/\^([^^\s]+)\^/g, '<sup>$1</sup>')).join('')
+  const paragraphs = lines => lines.join('\n').trim().split(/\n\s*\n/).filter(Boolean)
+    .map(p => `<p>${inline(p.replace(/\s*\n\s*/g, ' '))}</p>`).join('')
+
+  const source = el => {
+    const holder = el.querySelector(':scope > script[type="text/plain"]')
+    return (holder ? holder.textContent : el.textContent).replace(/^\s*\n/, '').replace(/\s+$/, '')
+  }
+
+  // ---- highlighting: keywords and comments only, so colour stays free for categories ----
+  const cLike = 'if else for while do return switch case break continue default struct enum static const void int char long short unsigned signed float double sizeof typedef union goto extern inline volatile'
+  const jsLike = 'const let var function return if else for while do class extends new this import export from default async await try catch finally throw typeof instanceof null undefined true false switch case break continue yield of in'
+  const LANGS = {
+    verilog: { line: ['//'], block: true, kw: 'module endmodule input output inout wire reg logic parameter localparam assign always always_ff always_comb always_latch initial begin end if else case endcase for generate endgenerate posedge negedge or function endfunction task endtask integer genvar typedef enum struct packed' },
+    vhdl: { line: ['--'], nocase: true, kw: 'entity architecture is of begin end port map generic signal variable constant process if then else elsif case when others for loop in out inout downto to library use component type subtype function procedure return and or not xor rising_edge falling_edge' },
+    c: { line: ['//'], block: true, kw: cLike },
+    cpp: { line: ['//'], block: true, kw: cLike + ' class namespace template typename public private protected virtual override auto using new delete nullptr constexpr noexcept try catch throw bool true false this operator' },
+    java: { line: ['//'], block: true, kw: cLike + ' class interface extends implements public private protected final abstract new this super import package try catch finally throw throws boolean true false null synchronized instanceof' },
+    go: { line: ['//'], block: true, kw: 'func package import var const type struct interface map chan go defer select return if else for range switch case default break continue fallthrough nil true false' },
+    rust: { line: ['//'], block: true, kw: 'fn let mut const static struct enum impl trait pub use mod crate self Self super match if else for while loop in return break continue as where type unsafe async await move ref dyn true false' },
+    js: { line: ['//'], block: true, single: true, kw: jsLike },
+    ts: { line: ['//'], block: true, single: true, kw: jsLike + ' interface type enum implements readonly public private protected as keyof namespace declare abstract' },
+    python: { line: ['#'], single: true, kw: 'def class return if elif else for while in not and or is None True False import from as with try except finally raise lambda yield async await pass break continue global nonlocal assert del' },
+    bash: { line: ['#'], single: true, kw: 'if then else elif fi for while until do done case esac in function return local export readonly declare set unset shift exit' },
+    sql: { line: ['--'], block: true, single: true, nocase: true, kw: 'select from where group by having order limit offset insert into values update set delete create table index view drop alter add join left right inner outer full cross on as and or not null is in exists between like distinct union all case when then else end with primary key foreign references default' },
+  }
+  const ALIAS = { sv: 'verilog', systemverilog: 'verilog', 'c++': 'cpp', javascript: 'js', typescript: 'ts', py: 'python', sh: 'bash', shell: 'bash', golang: 'go' }
+  const tokenizers = new Map()
+  const tokenizer = (name, extra) => {
+    const key = name + '|' + (extra || '')
+    if (tokenizers.has(key)) return tokenizers.get(key)
+    const lang = LANGS[ALIAS[name] || name] || {}
+    const words = ((lang.kw || '') + ' ' + (extra || '')).split(/\s+/).filter(Boolean)
+    const kw = new Set(lang.nocase ? words.map(w => w.toLowerCase()) : words)
+    const rx = v => v.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&')
+    const comment = [lang.block && '\\/\\*[\\s\\S]*?\\*\\/', ...(lang.line || []).map(l => rx(l) + '.*')].filter(Boolean)
+    const string = ['"(?:\\\\.|[^"\\\\\\n])*"', lang.single && "'(?:\\\\.|[^'\\\\\\n])*'"].filter(Boolean)
+    const re = new RegExp(`(${comment.join('|') || '(?!)'})|(${string.join('|')})|([A-Za-z_$][\\w$]*)`, 'g')
+    const t = { re, isKw: w => kw.has(lang.nocase ? w.toLowerCase() : w) }
+    tokenizers.set(key, t)
+    return t
+  }
+  // Returns one HTML string per source line.
+  const highlight = (text, name, extra) => {
+    const { re, isKw } = tokenizer(name, extra)
+    const lines = ['']
+    const put = (s, cls) => s.split('\n').forEach((piece, i) => {
+      if (i) lines.push('')
+      if (piece) lines[lines.length - 1] += cls ? `<span class="${cls}">${esc(piece)}</span>` : esc(piece)
+    })
+    let last = 0
+    for (const m of text.matchAll(re)) {
+      put(text.slice(last, m.index))
+      put(m[0], m[1] ? 'c' : m[3] && isKw(m[3]) ? 'k' : '')
+      last = m.index + m[0].length
+    }
+    put(text.slice(last))
+    return lines
+  }
+
+  const HUES = ['teal', 'magenta', 'amber', 'green', 'blue', 'red', 'violet']
+  const hueStyle = hue => HUES.includes(hue) ? ` style="--cat:var(--vx-${hue})"` : ''
+
+  // ---- <vx-code>: a listing split into chunks, each beside its explanation ----
+  class VxCode extends HTMLElement {
+    static observedAttributes = ['active']
+    connectedCallback() { if (!this._built) { this._built = true; this.build() } }
+    attributeChangedCallback() { if (this._built) this.applyActive() }
+
+    build() {
+      const columns = (this.getAttribute('columns') || 'code note').trim().split(/\s+/)
+      const langs = (this.getAttribute('lang') || '').trim().split(/\s+/)
+      const heads = this.hasAttribute('heads') ? this.getAttribute('heads').split('|') : null
+      const extra = this.getAttribute('keywords')
+      const legend = [], chunks = []
+      let cur = null, m
+      for (const line of source(this).split('\n')) {
+        if ((m = line.match(/^§legend\s+(\S+)\s+(\S+)\s+(.*)$/))) legend.push({ key: m[1], hue: m[2], label: m[3] })
+        else if (line.trim() === '§§') { if (cur) cur.cells.push([]) }
+        else if ((m = line.match(/^§(?:\s+(.*))?$/))) {
+          const [left, ...tag] = (m[1] || '').split('|')
+          cur = { cat: '', id: '', tag: tag.join('|').trim(), cells: [[]] }
+          for (const word of left.trim().split(/\s+/).filter(Boolean)) {
+            if (word[0] === '#') cur.id = word.slice(1); else if (word !== '-') cur.cat = word
+          }
+          chunks.push(cur)
+        } else if (cur) cur.cells[cur.cells.length - 1].push(line)
+      }
+      const hueOf = cat => (legend.find(l => l.key === cat) || { hue: cat }).hue
+      const counters = columns.map(() => Number(this.getAttribute('start') || 1))
+      const grid = columns.map(c => c === 'code' ? `minmax(0,${columns.length > 2 ? 1.2 : 1.5}fr)` : 'minmax(0,1fr)').join(' ')
+
+      let html = ''
+      if (legend.length) html += `<div class="vx-legend">${legend.map(l => `<span${hueStyle(l.hue)}><i></i>${inline(l.label)}</span>`).join('')}</div>`
+      html += `<div class="vx-listing" role="group" style="--vx-cols:${grid}">`
+      if (heads) html += `<div class="vx-row vx-heads">${columns.map((_, i) => `<div class="vx-cell">${esc((heads[i] || '').trim())}</div>`).join('')}</div>`
+      chunks.forEach((chunk, n) => {
+        let codeIndex = 0, tagged = false
+        html += `<div class="vx-row" data-n="${n + 1}" data-id="${esc(chunk.id)}"${hueStyle(hueOf(chunk.cat))}>`
+        columns.forEach((kind, i) => {
+          const lines = chunk.cells[i] || []
+          if (kind === 'code') {
+            const rendered = lines.length ? highlight(lines.join('\n'), langs[Math.min(codeIndex, langs.length - 1)] || '', extra) : []
+            codeIndex++
+            html += `<div class="vx-cell vx-codecell">${rendered.map(l => `<span class="vx-l" data-n="${counters[i]++}">${l}</span>`).join('')}</div>`
+          } else {
+            const tag = !tagged && chunk.tag ? `<span class="vx-tag">${inline(chunk.tag)}</span>` : ''
+            tagged = true
+            html += `<div class="vx-cell vx-note">${tag}${paragraphs(lines)}</div>`
+          }
+        })
+        html += '</div>'
+      })
+      this.innerHTML = html + '</div>'
+      this.applyActive()
+    }
+
+    applyActive() {
+      const wanted = (this.getAttribute('active') || '').trim().split(/\s+/).filter(Boolean)
+      let first = null
+      for (const row of this.querySelectorAll('.vx-row[data-n]')) {
+        const on = wanted.includes(row.dataset.n) || (row.dataset.id && wanted.includes(row.dataset.id))
+        row.classList.toggle('is-active', on)
+        if (on && !first) first = row
+      }
+      this.classList.toggle('has-active', !!first)
+      if (first && this._scroll) {
+        // Keep the focused chunk clear of a pinned <vx-steps> panel; move only when needed.
+        const panel = document.querySelector('vx-steps')
+        const top = 12 + (panel && getComputedStyle(panel).position === 'sticky' ? Math.max(0, panel.getBoundingClientRect().bottom) : 0)
+        const r = first.getBoundingClientRect()
+        if (r.top < top || r.bottom > innerHeight - 12) scrollBy({ top: r.top - top, behavior: 'smooth' })
+      }
+      this._scroll = false
+    }
+
+    // Called by <vx-steps>: a step's focus="id other-id" picks the active chunks.
+    vxStep({ step, initial }) {
+      this._scroll = !initial
+      const focus = step.getAttribute('focus')
+      if (focus) this.setAttribute('active', focus); else this.removeAttribute('active')
+    }
+  }
+
+  // ---- <vx-trace>: a table of values, one row per moment; the current row is marked ----
+  class VxTrace extends HTMLElement {
+    static observedAttributes = ['row']
+    connectedCallback() { if (!this._built) { this._built = true; this.build() } }
+    attributeChangedCallback() { if (this._built) this.applyRow() }
+
+    build() {
+      const rows = source(this).split('\n').filter(l => l.trim()).map(l => l.split('|').map(c => c.trim()))
+      const [head, ...body] = rows
+      const caption = this.getAttribute('caption')
+      this.innerHTML = `${caption ? `<div class="vx-trace-caption">${inline(caption)}</div>` : ''}<div class="vx-trace-wrap"><table>`
+        + `<thead><tr>${head.map(h => `<th scope="col">${inline(h)}</th>`).join('')}</tr></thead><tbody>`
+        + body.map((r, i) => `<tr>${r.map((c, j) => `<td${i && j && body[i - 1][j] !== c ? ' class="is-changed"' : ''}>${inline(c)}</td>`).join('')}</tr>`).join('')
+        + '</tbody></table></div>'
+      this.applyRow()
+    }
+
+    applyRow() {
+      const row = Number(this.getAttribute('row')) || 0
+      this.querySelectorAll('tbody tr').forEach((tr, i) => {
+        tr.classList.toggle('is-current', row === i + 1)
+        tr.classList.toggle('is-future', row > 0 && i + 1 > row)
+      })
+    }
+
+    vxStep({ step }) {
+      const row = step.getAttribute('row')
+      if (row) this.setAttribute('row', row); else this.removeAttribute('row')
+    }
+  }
+
+  // ---- <vx-steps for="id id">: steps through <vx-step> children and drives the named targets ----
+  class VxSteps extends HTMLElement {
+    connectedCallback() {
+      if (this._built) return
+      this._built = true
+      this.steps = [...this.querySelectorAll(':scope > vx-step')]
+      this.index = 0
+      const bar = document.createElement('div')
+      bar.className = 'vx-steps-bar'
+      bar.innerHTML = '<button type="button" data-d="-1" aria-label="Previous step">←</button>'
+        + '<span class="vx-count" aria-live="polite"></span>'
+        + '<button type="button" data-d="1" aria-label="Next step">→</button>'
+        + '<span class="vx-steps-title"></span><span class="vx-steps-hint">← → keys step</span>'
+      bar.addEventListener('click', e => {
+        const b = e.target.closest('button')
+        if (b) this.go(this.index + Number(b.dataset.d))
+      })
+      this.prepend(bar)
+      this.bar = bar
+      this._key = e => {
+        if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return
+        if (e.target.closest && e.target.closest('input,textarea,select,[contenteditable]')) return
+        if (e.key === 'ArrowRight') { e.preventDefault(); this.go(this.index + 1) }
+        if (e.key === 'ArrowLeft') { e.preventDefault(); this.go(this.index - 1) }
+      }
+      document.addEventListener('keydown', this._key)
+      this.go(0, true)
+    }
+    disconnectedCallback() { document.removeEventListener('keydown', this._key) }
+
+    go(i, initial = false) {
+      if (!this.steps.length) return
+      this.index = Math.max(0, Math.min(this.steps.length - 1, i))
+      const step = this.steps[this.index]
+      this.steps.forEach(s => { s.hidden = s !== step })
+      this.bar.querySelector('.vx-count').textContent = `${this.index + 1} / ${this.steps.length}`
+      this.bar.querySelector('.vx-steps-title').textContent = step.getAttribute('title') || ''
+      this.bar.querySelector('[data-d="-1"]').disabled = this.index === 0
+      this.bar.querySelector('[data-d="1"]').disabled = this.index === this.steps.length - 1
+      const detail = { index: this.index + 1, step, initial }
+      for (const id of (this.getAttribute('for') || '').split(/\s+/).filter(Boolean)) {
+        const target = document.getElementById(id)
+        if (target && target.vxStep) target.vxStep(detail)
+      }
+      // Page-specific visuals can listen for this instead of implementing vxStep.
+      this.dispatchEvent(new CustomEvent('vx-step', { bubbles: true, detail }))
+    }
+  }
+
+  customElements.define('vx-code', VxCode)
+  customElements.define('vx-trace', VxTrace)
+  customElements.define('vx-steps', VxSteps)
+})()
+</script>
+</body>
+</html>

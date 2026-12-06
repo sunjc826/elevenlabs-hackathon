@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Async FIFO line by line</title>
+<!--kit:head-->
+</head>
+<body>
+<main class="vx-page">
+
+<header class="vx-header">
+<h1>Async FIFO line by line</h1>
+<p>The full module is on the left, in order and unmodified. Each note on the right explains the lines beside it. Examples use <code>AW = 2</code>: 4 slots and 3-bit pointers. Step through the panel below to watch the write side fill the FIFO.</p>
+</header>
+
+<vx-steps for="fifo fill">
+<vx-step title="Four pushes with the reader idle">
+<p>The module has just left reset with <code>AW = 2</code>. The reader never pops, so the write side's synchronized copy <code>rgray_w2</code> stays <code>000</code> throughout. Step forward one clock edge at a time.</p>
+</vx-step>
+<vx-step title="Edge 1: the pointer advances" focus="wbin-nx commit" row="2">
+<p><code>winc</code> is high and <code>wfull</code> is low, so <code>wbin_nx</code> is 0 + 1. The edge commits it: <code>wbin</code> becomes 1 and the word lands in slot 0.</p>
+</vx-step>
+<vx-step title="Edge 2: Gray changes one bit" focus="wgray-nx" row="3">
+<p>Binary 1 to 2 flips two bits (<code>001</code> to <code>010</code>). The Gray copy moves from <code>001</code> to <code>011</code>, a single bit, which is what makes it safe to sample from the other clock.</p>
+</vx-step>
+<vx-step title="Edge 3: the third word is stored" focus="store" row="4">
+<p>Before this edge <code>wbin</code> is 2, so the word goes to slot 2. The pointer then moves to 3, Gray <code>010</code>.</p>
+</vx-step>
+<vx-step title="Edge 4: full rises" focus="full" row="5">
+<p><code>wgray_nx</code> is the Gray code of 4, <code>110</code>. The read pointer <code>000</code> with its top two bits flipped is also <code>110</code>. They match, so <code>wfull</code> goes high on the same edge that fills the last slot.</p>
+</vx-step>
+<vx-step title="Edge 5: the push is ignored" focus="wbin-nx store" row="6">
+<p><code>winc &amp; ~wfull</code> is now 0. The pointer stays at 4, nothing is written, and <code>wfull</code> stays high until the reader's progress arrives through the synchronizer.</p>
+</vx-step>
+<vx-trace id="fill" caption="Write-side state after each rising edge of `wclk`, with `winc` held high">
+<script type="text/plain">
+Edge  | wbin | wgray | Words stored | wfull
+reset | 0    | 000   | 0            | 0
+1     | 1    | 001   | 1            | 0
+2     | 2    | 011   | 2            | 0
+3     | 3    | 010   | 3            | 0
+4     | 4    | 110   | 4            | 1
+5     | 4    | 110   | 4            | 1
+</script>
+</vx-trace>
+</vx-steps>
+
+<vx-code id="fifo" lang="verilog">
+<script type="text/plain">
+§legend write teal Runs in the write clock domain
+§legend read magenta Runs in the read clock domain
+§legend - - Shared or structural
+§ | Parameters
+module async_fifo #(parameter DW = 8, AW = 4) (   // AW >= 2
+§§
+`DW` is the data width: bits per stored word. `AW` is the address width: the FIFO holds 2^AW^ words, so the defaults give 16 bytes.
+
+`AW` must be at least 2 because the full test further down slices off the top two pointer bits.
+§ write | Write ports
+    input  wire          wclk, wrst_n, winc,
+    input  wire [DW-1:0] wdata,
+    output reg           wfull,
+§§
+`wclk` is the write clock. `wrst_n` resets the write side when low. `winc` is held high for a cycle to push a word.
+
+`wdata` is the word to store.
+
+`wfull` is high when there is no room. Pushes are ignored while it is high.
+§ read | Read ports
+    input  wire          rclk, rrst_n, rinc,
+    output wire [DW-1:0] rdata,
+    output reg           rempty
+);
+§§
+`rclk` is the read clock, unrelated to `wclk`. `rrst_n` resets the read side when low. `rinc` is held high for a cycle to pop a word.
+
+`rdata` always shows the oldest word. It is valid whenever `rempty` is low.
+
+`rempty` is high when there is nothing to read. Pops are ignored while it is high.
+§ | Storage
+    reg [DW-1:0] mem [0:(1<<AW)-1];
+§§
+The memory: 2^AW^ words of `DW` bits each. It has no reset, because the pointers decide which slots hold valid data.
+§ | Pointers
+    reg [AW:0] wbin, wgray, rbin, rgray;            // one extra bit for full/empty
+§§
+`wbin` and `rbin` are binary pointers, used to address the memory and to count.
+
+`wgray` and `rgray` are Gray-coded copies. These are the versions the other clock domain samples.
+
+Each is `AW+1` bits: the address plus one wrap bit, so that full and empty look different.
+§ write
+    (* ASYNC_REG = "TRUE" *) reg [AW:0] rgray_w1, rgray_w2;  // rptr in wclk domain
+§§
+Two-flop synchronizer that brings the read pointer into the write domain. `rgray_w2` is the copy the write side trusts.
+
+`ASYNC_REG` tells Xilinx tools to place the two flops next to each other. Other tools ignore it.
+§ read
+    (* ASYNC_REG = "TRUE" *) reg [AW:0] wgray_r1, wgray_r2;  // wptr in rclk domain
+
+§§
+The mirror image: the write pointer brought into the read domain. `wgray_r2` is the copy the read side trusts.
+§ write #wbin-nx | Write side
+    // ---- write domain ----
+    wire [AW:0] wbin_nx  = wbin + (winc & ~wfull);
+§§
+The write pointer's value after the coming clock edge. It adds 1 if a push is requested and there is room. Otherwise it adds 0 and the pointer stays put.
+§ write #wgray-nx
+    wire [AW:0] wgray_nx = (wbin_nx >> 1) ^ wbin_nx;
+
+§§
+The same next value converted to Gray code: each bit is XORed with the bit above it. Consecutive Gray values differ in exactly one bit.
+§ write #store
+    always @(posedge wclk) if (winc && !wfull) mem[wbin[AW-1:0]] <= wdata;
+
+§§
+On an accepted push, store the word in the slot the current pointer names.
+
+Only the low `AW` bits are used as the address. The wrap bit is left out.
+§ write
+    always @(posedge wclk or negedge wrst_n)
+§§
+Everything in this block updates on the rising edge of `wclk`.
+
+`or negedge wrst_n` makes the reset asynchronous: it takes effect the moment `wrst_n` goes low, without waiting for a clock edge.
+§ write
+        if (!wrst_n) begin
+            wbin <= 0; wgray <= 0; wfull <= 1'b0; rgray_w1 <= 0; rgray_w2 <= 0;
+§§
+Reset. The write pointer returns to slot 0 in both encodings, and `wfull` is cleared because an empty FIFO is not full.
+
+The synchronizer is cleared too, so the write side believes the read pointer is also at 0.
+§ write
+        end else begin
+            {rgray_w2, rgray_w1} <= {rgray_w1, rgray};
+§§
+Normal operation. This line is the synchronizer written compactly. It means `rgray_w1 <= rgray` and `rgray_w2 <= rgray_w1`, so the read pointer moves one flop further each clock.
+§ write #commit
+            wbin  <= wbin_nx;
+            wgray <= wgray_nx;
+§§
+Commit the next pointer value and its Gray copy. `wgray` is the register the read side samples.
+§ write #full
+            // full: pointers equal except the top two Gray bits inverted
+            wfull <= (wgray_nx == {~rgray_w2[AW:AW-1], rgray_w2[AW-2:0]});
+§§
+Set `wfull` if the write pointer will be exactly one full lap ahead of the read pointer. In Gray code, one lap ahead looks like: top two bits flipped, the rest identical.
+
+Example: read pointer 1 is Gray `001`, write pointer 5 is Gray `111`. Flip the top two bits of `001` and you get `111`, so the FIFO is full.
+§ write
+        end
+
+§§
+End of the write-side block.
+§ read | Read side
+    // ---- read domain ----
+    wire [AW:0] rbin_nx  = rbin + (rinc & ~rempty);
+§§
+The read pointer's value after the coming clock edge. It adds 1 if a pop is requested and there is data. Otherwise the pointer stays put.
+§ read
+    wire [AW:0] rgray_nx = (rbin_nx >> 1) ^ rbin_nx;
+
+§§
+The same next value converted to Gray code.
+§ read
+    assign rdata = mem[rbin[AW-1:0]];
+
+§§
+The slot the read pointer names is always driven onto `rdata`. No clock is involved, so the oldest word is visible before you ask for it. `rinc` then moves on to the next one.
+§ read
+    always @(posedge rclk or negedge rrst_n)
+§§
+Everything in this block updates on the rising edge of `rclk`, with an asynchronous reset on `rrst_n`.
+§ read
+        if (!rrst_n) begin
+            rbin <= 0; rgray <= 0; rempty <= 1'b1; wgray_r1 <= 0; wgray_r2 <= 0;
+§§
+Reset. The read pointer returns to slot 0, and `rempty` is set because a freshly reset FIFO has nothing in it.
+
+The synchronizer is cleared, so the read side believes the write pointer is also at 0.
+§ read
+        end else begin
+            {wgray_r2, wgray_r1} <= {wgray_r1, wgray};
+§§
+Normal operation. The synchronizer for the write pointer: `wgray_r1 <= wgray` and `wgray_r2 <= wgray_r1`.
+§ read
+            rbin   <= rbin_nx;
+            rgray  <= rgray_nx;
+§§
+Commit the next pointer value and its Gray copy. `rgray` is the register the write side samples.
+§ read
+            rempty <= (rgray_nx == wgray_r2);
+§§
+Set `rempty` if the read pointer will have caught up with the write pointer. Identical pointers, wrap bit included, mean nothing is left to read.
+
+Example: both pointers at 3 are Gray `010`, so the FIFO is empty.
+§ read
+        end
+§§
+End of the read-side block.
+§
+endmodule
+§§
+End of the module.
+</script>
+</vx-code>
+
+<section class="vx-cards">
+<h2>Three rules the notes rely on</h2>
+<div><h3>All <code>&lt;=</code> assignments in a block happen together</h3>
+<p>Every right-hand side is read using the values from before the clock edge, then all registers update at once. That is why the synchronizer line works as a shift, and why <code>wfull</code> is computed from the old <code>rgray_w2</code>.</p></div>
+<div><h3>The flags compare the next pointer, not the current one</h3>
+<p>The flag and the pointer update on the same edge. Using the <code>_nx</code> value makes <code>wfull</code> rise on the edge that fills the last slot and <code>rempty</code> rise on the edge that pops the last word. Using the current value would make each flag one cycle late.</p></div>
+<div><h3>Each flag is set promptly and cleared late</h3>
+<p>A side knows its own pointer exactly, so it sees itself hit full or empty at once. It learns about the other side's progress only after the two-flop delay. The FIFO may look fuller or emptier than it is for a few cycles, and never the reverse.</p></div>
+</section>
+
+</main>
+<!--kit:script-->
+</body>
+</html>
