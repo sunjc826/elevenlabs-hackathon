@@ -197,9 +197,19 @@
         + '<span class="vx-count" aria-live="polite"></span>'
         + '<button type="button" data-d="1" aria-label="Next step">→</button>'
         + '<span class="vx-steps-title"></span><span class="vx-steps-hint">← → keys step</span>'
+        + '<button type="button" class="vx-steps-toggle" aria-expanded="true"></button>'
+      // Compact: only the current trace row shows, so the pinned panel stays short on small screens.
+      const toggle = bar.querySelector('.vx-steps-toggle')
+      const setCompact = on => {
+        this.classList.toggle('is-compact', on)
+        toggle.setAttribute('aria-expanded', String(!on))
+        toggle.textContent = on ? 'Show all' : 'Show less'
+      }
+      setCompact(matchMedia('(max-width:820px)').matches)
       bar.addEventListener('click', e => {
         const b = e.target.closest('button')
-        if (b) this.go(this.index + Number(b.dataset.d))
+        if (b === toggle) setCompact(!this.classList.contains('is-compact'))
+        else if (b) this.go(this.index + Number(b.dataset.d))
       })
       this.prepend(bar)
       this.bar = bar

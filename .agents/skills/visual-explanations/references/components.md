@@ -82,6 +82,7 @@ Shows one `<vx-step>` at a time with previous/next buttons and arrow keys, and d
 - Step content is ordinary HTML, so escape `<` and `&` there.
 - Each change fires a bubbling `vx-step` event with `detail.index` (1-based) and `detail.step`, for page-specific visuals. A custom element can instead implement `vxStep(detail)` and be listed in `for`.
 - One `<vx-steps>` per page: it owns the arrow keys.
+- The bar has a "Show all / Show less" toggle. In the compact state (`is-compact`, the default at 820px wide or less) a trace inside the panel shows only its header and current row, so the pinned panel stays short on a phone.
 
 ## `<vx-trace>`: values over time
 
