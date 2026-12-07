@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skid buffer</title>
+<!--kit:head-->
+</head>
+<body>
+<main class="vx-page">
+
+<header class="vx-header">
+<h1>Skid buffer</h1>
+<p>A valid/ready pipeline has one signal that travels backwards, and it is the one that breaks timing. First the plain pipeline stage and its problem, then the skid buffer that fixes it. Step through the panel to watch a two-cycle stall pass through without losing or repeating a word.</p>
+</header>
+
+<section class="vx-prose">
+<h2>The plain stage and its long path</h2>
+<p>In a valid/ready handshake a word moves on any clock edge where <code>valid</code> and <code>ready</code> are both 1. The sender owns <code>valid</code> and the data; the receiver owns <code>ready</code>. This is the usual way to register that interface:</p>
+</section>
+
+<vx-code id="plain" lang="verilog">
+<script type="text/plain">
+§legend fwd teal Forward: valid and data, towards downstream
+§legend back magenta Backward: ready, towards upstream
+§legend - - Structural
+§
+module stage #(parameter W = 8) (
+    input  wire         clk, rst,
+§§
+One pipeline stage. `s_` is the side facing upstream, `m_` the side facing downstream.
+§ fwd
+    input  wire         s_valid,
+    input  wire [W-1:0] s_data,
+    output reg          m_valid,
+    output reg  [W-1:0] m_data,
+§§
+The forward signals. Both outputs are registers, so the forward path is cut: nothing combinational runs from `s_data` to `m_data`.
+§ back
+    output wire         s_ready,
+    input  wire         m_ready
+);
+    assign s_ready = m_ready | ~m_valid;
+§§
+The backward signal. This stage can accept a word if downstream is taking the one it holds, or if it holds nothing.
+
+`s_ready` is a `wire` computed from `m_ready`. That is the problem. Chain eight stages and the last one's `m_ready` passes through eight OR gates, and on the way drives the clock enable of every data register in the chain, all within one clock period.
+§ fwd
+    always @(posedge clk)
+        if (rst)          m_valid <= 1'b0;
+        else if (s_ready) m_valid <= s_valid;
+    always @(posedge clk)
+        if (s_ready)      m_data  <= s_data;
+endmodule
+§§
+Load the registers whenever the stage is free to accept. When it is stalled (`s_ready` 0) they hold.
+</script>
+</vx-code>
+
+<section class="vx-prose">
+<h2>Registering ready costs one word of storage</h2>
+<p>To cut the backward path, <code>s_ready</code> must come from a flip-flop. A flop's output was decided on the previous edge, so the stage learns that downstream stalled one cycle after upstream was told "ready". In that cycle upstream sends one more word, and it needs somewhere to land. That place is the skid register.</p>
+</section>
+
+<vx-steps for="skid trace">
+<vx-step title="A two-cycle stall">
+<p>Upstream always has a word to send (<code>s_valid</code> stays 1): A, B, C, D, E. Downstream drops <code>m_ready</code> in cycles 3 and 4. Each table row shows the signals during that cycle, before its closing edge.</p>
+</vx-step>
+<vx-step title="Cycles 1 and 2: straight through" focus="mux track" row="2">
+<p><code>s_ready</code> is 1, so the mux passes <code>s_data</code> to <code>m_data</code> and downstream takes A, then B. In the background <code>skid_data</code> copies each word as it goes by: it holds A now, unused.</p>
+</vx-step>
+<vx-step title="Cycle 3: downstream stalls" focus="mux" row="3">
+<p><code>m_ready</code> drops. <code>s_ready</code> is a register and still says 1, so upstream counts C as delivered and will present D next. Downstream did not take C. Without storage, C would be lost at this edge.</p>
+</vx-step>
+<vx-step title="The edge after cycle 3: C is caught" focus="track ready" row="4">
+<p>Two things happened on that edge. <code>skid_data</code> copied C, as it copies everything while <code>s_ready</code> is 1. And <code>s_ready</code> fell to 0, because a word arrived that downstream refused. Now the mux selects <code>skid_data</code>, so <code>m_data</code> still shows C, and upstream holds D.</p>
+</vx-step>
+<vx-step title="Cycle 5: downstream returns" focus="mux ready" row="5">
+<p><code>m_ready</code> is 1 again and downstream takes C from the skid register. <code>s_ready</code> is still 0 during this cycle, so D waits one more edge. On this edge <code>s_ready</code> returns to 1.</p>
+</vx-step>
+<vx-step title="Cycle 6: straight through again" focus="mux" row="6">
+<p>The mux is back on <code>s_data</code> and downstream takes D directly. <code>skid_data</code> still holds the stale C. It does not matter: the mux ignores it while <code>s_ready</code> is 1.</p>
+</vx-step>
+<vx-step title="Cycle 7: nothing lost, nothing extra" row="7">
+<p>Downstream took a word in cycles 1, 2, 5, 6 and 7: A, B, C, D, E in order. It refused for two cycles and the stream is exactly two cycles late. The buffer adds no bubble of its own, and no signal crosses it backwards without passing through a flop.</p>
+</vx-step>
+<vx-trace id="trace" caption="Signals during each cycle. `s_valid` and `m_valid` are 1 throughout">
+<script type="text/plain">
+Cycle | s_data | s_ready | m_ready | skid_data | m_data
+1     | A      | 1       | 1       | x         | A
+2     | B      | 1       | 1       | A         | B
+3     | C      | 1       | 0       | B         | C
+4     | D      | 0       | 0       | C         | C
+5     | D      | 0       | 1       | C         | C
+6     | D      | 1       | 1       | C         | D
+7     | E      | 1       | 1       | D         | E
+</script>
+</vx-trace>
+</vx-steps>
+
+<vx-code id="skid" lang="verilog">
+<script type="text/plain">
+§legend fwd teal Forward: valid and data, towards downstream
+§legend back magenta Backward: ready, towards upstream
+§legend - - Structural
+§
+module skid #(parameter W = 8) (
+    input  wire         clk, rst,
+§§
+Same interface as `stage`, so it drops into the same place in a pipeline.
+§ fwd
+    input  wire         s_valid,
+    input  wire [W-1:0] s_data,
+    output wire         m_valid,
+    output wire [W-1:0] m_data,
+§§
+The forward outputs are wires this time. This module cuts only the backward path.
+§ back
+    output reg          s_ready,
+    input  wire         m_ready
+);
+§§
+`s_ready` is now a `reg`: it comes straight out of a flip-flop. Upstream sees a clean registered signal no matter how long the chain behind this buffer is.
+
+It doubles as the buffer's only state bit. 1 means the skid register is empty, 0 means it holds a word.
+§ fwd #track
+    reg [W-1:0] skid_data;
+
+    always @(posedge clk)
+        if (s_ready) skid_data <= s_data;
+§§
+The skid register. While the buffer is empty it copies the input on every edge, whether or not the word turns out to be needed.
+
+Once `s_ready` is 0 it stops copying and holds. So at the moment a stall is discovered, the word that slipped through is already in here.
+
+Copying unconditionally keeps `m_ready` off this register's enable, which is the point.
+§ fwd #mux
+    assign m_valid = s_valid | ~s_ready;
+    assign m_data  = s_ready ? s_data : skid_data;
+
+§§
+What downstream sees. Empty: the input, passed straight through. Holding: the held word, which is always valid.
+
+The older word goes first, so order is preserved.
+§ back #ready
+    always @(posedge clk)
+        if (rst)          s_ready <= 1'b1;
+        else if (m_ready) s_ready <= 1'b1;
+        else if (s_valid) s_ready <= 1'b0;
+§§
+The state bit, in priority order.
+
+If downstream is ready, whatever was on offer has been taken, so the buffer is empty after this edge.
+
+Otherwise downstream is stalled. If a word is arriving, it is now stuck in the skid register: stop accepting. If the buffer was already holding, this keeps it holding.
+
+Stalled with nothing arriving: no change.
+
+`m_ready` is used here only as the input to one flop. It goes no further upstream.
+§
+endmodule
+§§
+End of the module.
+</script>
+</vx-code>
+
+<section class="vx-cards">
+<h2>Three rules behind this</h2>
+<div><h3>A transfer is one edge with valid and ready both 1</h3>
+<p>Each side decides alone. A sender must not wait to see <code>ready</code> before raising <code>valid</code>, and once <code>valid</code> is up it must hold the data steady until the transfer. A receiver may wait for <code>valid</code>. If both wait for each other, nothing ever moves.</p></div>
+<div><h3>A registered ready is always one cycle out of date</h3>
+<p>That delay means one word can arrive after the stall began. One word of delay needs exactly one word of storage, which is why the skid register is a single entry and never overflows.</p></div>
+<div><h3>Cutting both directions takes both modules</h3>
+<p><code>skid</code> registers <code>ready</code> but leaves <code>m_valid</code> and <code>m_data</code> combinational. <code>stage</code> does the opposite. Put <code>skid</code> in front of <code>stage</code> and every path across the pair starts or ends at a flop. The price is two data-wide registers per cut and one cycle of latency.</p></div>
+</section>
+
+</main>
+<!--kit:script-->
+</body>
+</html>

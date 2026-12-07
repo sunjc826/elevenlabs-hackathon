@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blocking vs non-blocking</title>
+<!--kit:head-->
+</head>
+<body>
+<main class="vx-page">
+
+<header class="vx-header">
+<h1>Blocking vs non-blocking</h1>
+<p>Three modules that differ only in <code>=</code> versus <code>&lt;=</code> and in line order. Two of them build a three-flop pipeline; one collapses to a single flop. Step through the panel to feed the same input <code>d</code> into all three and watch where they part ways.</p>
+</header>
+
+<vx-steps for="src trace">
+<vx-step title="Same input, three modules">
+<p>All registers start at 0. Before each rising edge of <code>clk</code>, <code>d</code> holds the value shown in the table. The table lists every register after the edge. Step forward one edge at a time.</p>
+</vx-step>
+<vx-step title="Edge 1: non-blocking reads old values" focus="nb" row="2">
+<p><code>d</code> is 1. All three right-hand sides are read first: <code>d</code> = 1, old <code>a</code> = 0, old <code>b</code> = 0. Then the registers update together. Only <code>a</code> becomes 1; <code>q</code> stays 0.</p>
+</vx-step>
+<vx-step title="Edge 1: blocking runs top to bottom" focus="blk" row="2">
+<p>Same edge, same <code>d</code>. <code>a = d</code> takes effect at once, so the next line reads the new <code>a</code>, and the line after reads the new <code>b</code>. The 1 falls through all three lines in one edge: <code>q</code> is already 1.</p>
+</vx-step>
+<vx-step title="Edge 2: the 1 moves one stage" focus="nb" row="3">
+<p><code>d</code> is 0. In the pipeline, <code>b</code> takes the 1 that <code>a</code> held and <code>a</code> takes the new 0. In the blocking module <code>q</code> has already dropped back to 0: it only ever copies <code>d</code>.</p>
+</vx-step>
+<vx-step title="Edge 3: the pipeline delivers" focus="nb" row="4">
+<p>The 1 that entered on edge 1 reaches the pipeline's <code>q</code> now, three edges after it was sampled. The blocking <code>q</code> showed it on edge 1. That two-cycle difference is two missing flip-flops.</p>
+</vx-step>
+<vx-step title="Edge 3: reversed order rescues blocking" focus="rev" row="4">
+<p>Here the lines run consumer first. <code>q = b</code> reads <code>b</code> before the line below overwrites it, and <code>b = a</code> reads <code>a</code> before it is overwritten. Every read sees an old value, so this is a three-flop pipeline again, and its <code>q</code> matches <code>nb.q</code> on every row.</p>
+</vx-step>
+<vx-step title="Edges 4 to 6: one cycle late versus three" focus="nb blk" row="7">
+<p>Read the columns as sequences. <code>d</code> is 1 0 1 1 0 0. <code>blk.q</code> is the same sequence, and <code>nb.q</code> is that sequence shifted down two more rows. A synthesizer builds exactly this: one flop for the blocking module (<code>a</code> and <code>b</code> are just wires and vanish), three for the other two.</p>
+</vx-step>
+<vx-trace id="trace" caption="Registers after each rising edge of `clk`. `d` is the value sampled at that edge">
+<script type="text/plain">
+Edge  | d | nb.a | nb.b | nb.q | blk.q | rev.q
+reset | - | 0    | 0    | 0    | 0     | 0
+1     | 1 | 1    | 0    | 0    | 1     | 0
+2     | 0 | 0    | 1    | 0    | 0     | 0
+3     | 1 | 1    | 0    | 1    | 1     | 1
+4     | 1 | 1    | 1    | 0    | 1     | 0
+5     | 0 | 0    | 1    | 1    | 0     | 1
+6     | 0 | 0    | 0    | 1    | 0     | 1
+</script>
+</vx-trace>
+</vx-steps>
+
+<vx-code id="src" lang="verilog">
+<script type="text/plain">
+§legend three teal Synthesizes to three flip-flops
+§legend one amber Synthesizes to one flip-flop
+§legend - - Structural
+§ | Non-blocking
+module pipe_nb (input wire clk, input wire d, output reg q);
+    reg a, b;
+§§
+A 1-bit input, a 1-bit output and two internal registers. The intent is a three-stage delay line: `d` to `a` to `b` to `q`.
+§
+    always @(posedge clk) begin
+§§
+Everything inside runs once per rising edge of `clk`.
+§ three #nb
+        a <= d;
+        b <= a;
+        q <= b;
+§§
+`<=` is the non-blocking assignment. It works in two phases: first every right-hand side in the block is evaluated, then every left-hand side is updated.
+
+So `b <= a` receives the value `a` had before the edge, not the one `a <= d` is about to give it. Each line is one flip-flop whose input is the previous flop's output.
+
+Because nothing takes effect until the end, the three lines can be written in any order with the same result.
+§
+    end
+endmodule
+
+§§
+End of the pipeline.
+§ | Blocking
+module pipe_blk (input wire clk, input wire d, output reg q);
+    reg a, b;
+    always @(posedge clk) begin
+§§
+Identical declarations and the same clocked block.
+§ one #blk
+        a = d;
+        b = a;
+        q = b;
+§§
+`=` is the blocking assignment. Each line finishes before the next one starts, like statements in C.
+
+`a` becomes `d`, then `b` becomes that new `a`, then `q` becomes that new `b`. After the edge all three hold `d`.
+
+Nothing outside the block reads `a` or `b`, so the synthesizer treats them as names for the wire `d` and keeps a single flop: `q <= d`.
+§
+    end
+endmodule
+
+§§
+End of the collapsed version.
+§ | Blocking, reversed
+module pipe_rev (input wire clk, input wire d, output reg q);
+    reg a, b;
+    always @(posedge clk) begin
+§§
+Same again. Only the order of the three lines differs from `pipe_blk`.
+§ three #rev
+        q = b;
+        b = a;
+        a = d;
+§§
+Still blocking, but each variable is read before the line that overwrites it. Every read therefore sees the value from before the edge, which is what a flip-flop does.
+
+This builds the same three flops as `pipe_nb`. It works only as long as nobody reorders the lines, and it has a second problem described in the cards below.
+§
+    end
+endmodule
+§§
+End of the listing.
+</script>
+</vx-code>
+
+<section class="vx-cards">
+<h2>Three rules that follow</h2>
+<div><h3>Clocked blocks use <code>&lt;=</code></h3>
+<p>In <code>always @(posedge clk)</code>, non-blocking assignment gives every line flip-flop behaviour: read the old value, update at the edge. Line order stops mattering, so the code says what the hardware is instead of depending on how it was typed.</p></div>
+<div><h3>Combinational blocks use <code>=</code></h3>
+<p>In <code>always @(*)</code> you are describing gates, where a later line should see the result of an earlier one. Blocking assignment does that. Using <code>&lt;=</code> there usually synthesizes the same but makes the simulator take extra passes to settle.</p></div>
+<div><h3>Blocking in clocked blocks races across blocks</h3>
+<p>If one <code>always @(posedge clk)</code> writes <code>x = ...</code> and another reads <code>x</code> on the same edge, the simulator may run them in either order, so the reader sees old or new <code>x</code> by chance. The synthesized hardware always uses the old value. That is how a design passes simulation and fails on the board, and it is why <code>pipe_rev</code> is not a safe habit even though it is correct on its own.</p></div>
+</section>
+
+</main>
+<!--kit:script-->
+</body>
+</html>
