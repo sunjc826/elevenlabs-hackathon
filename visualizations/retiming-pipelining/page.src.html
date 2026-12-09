@@ -276,7 +276,9 @@ A plain register in the same place would not do: it has nowhere to put the word 
 §§
 As written this is the worst cut possible. The path into `y1` is the same nine LUT levels as in the first walkthrough, 6 for a multiply and 3 for the add, and there is no logic at all between `y1` and `y2`. The stages are 9 and 0. But `y2` is a plain flop with no reset and no enable, so the tool may pull it back into the arithmetic and land near the 5 and 4 level split.
 
-The attribute is Vivado's per-register form, and it means nothing to Yosys. The comparison further down shows what each of your two toolchains does with this code.
+The `(* … *)` in front of the declaration is a Verilog *attribute*: a note for the tools, attached to whatever is declared next. It has the form `name = value`. Simulation ignores it, and each synthesis tool reads the names it knows and skips the rest.
+
+`retiming_backward` is one of Vivado's names: it asks for these two registers to be moved backward. It means nothing to Yosys. The comparison further down shows what each of your two toolchains does with this code.
 </script>
 </vx-code>
 
@@ -298,40 +300,124 @@ The attribute is Vivado's per-register form, and it means nothing to Yosys. The 
 
 <section class="vx-prose">
 <h2>Related levers</h2>
-<p>Two more ways to shorten a path with registers, both for the routing side of the delay.</p>
+<p>Three more places where a register shortens a path. None of them cuts LUT levels the way the pipeline registers above did. The first shortens a long net. The other two use registers that are already built into a DSP block and a block RAM.</p>
+<h3>1. Register duplication</h3>
+<p>A signal's <em>fan-out</em> is the number of inputs it drives. The 0.4 ns per net used on this page assumes a net that goes to a few nearby places. A net with a fan-out of 64 has to reach 64 flops that the placer has spread over the chip, so it is long and slow whatever the logic around it looks like. The cure is to have several identical copies of the flop that drives it, each serving the loads near it.</p>
 </section>
 
-<vx-code id="levers" lang="verilog">
+<vx-code id="dup" lang="verilog" columns="code code note" heads="What you write|What Vivado builds from it|Line by line">
 <script type="text/plain">
-§ | Register duplication
-    (* max_fanout = 16 *) reg en_r;
+§ #attr | The request
+(* max_fanout = 16 *) reg en_r;
+reg [63:0] data_r;
 §§
-A signal that drives hundreds of loads has to reach all of them, wherever they were placed. The tool can copy the driving register so each copy serves a small nearby group.
+reg en_r, en_r_rep1, en_r_rep2, en_r_rep3;
+reg [63:0] data_r;
+§§
+`(* max_fanout = 16 *)` is an attribute on `en_r`. It tells Vivado's synthesis: this signal may drive at most 16 inputs, and if it drives more, make copies of the register until none drives more than 16.
 
-This is the remedy for the pipeline enable above, and it only applies to signals that come from a register: one more reason to register `ready`. Prefer the attribute, or the tool's automatic replication, over hand-made copies, which synthesis tends to merge back into one.
-§ | DSP block registers
+On the right, `en_r` has become four flops. You never write the three `_rep` copies. Vivado creates them and gives them names of its own that contain `rep`; the names here are for illustration.
+§ #drv | The driver
+always @(posedge clk)
+    en_r <= en_nx;
+§§
+always @(posedge clk) begin
+    en_r      <= en_nx;
+    en_r_rep1 <= en_nx;
+    en_r_rep2 <= en_nx;
+    en_r_rep3 <= en_nx;
+end
+§§
+All four copies load the same `en_nx` on the same clock edge, so they hold the same value in every cycle. The circuit's behaviour is unchanged.
+
+There are two costs. Three extra flops, and `en_nx` now drives four inputs where it drove one. The fan-out has not vanished: it has moved one stage back, where it is 4 and not 64.
+§ #load | The loads
+always @(posedge clk)
+    if (en_r) data_r <= data_nx;
+§§
+always @(posedge clk) begin
+    if (en_r)      data_r[15:0]  <= data_nx[15:0];
+    if (en_r_rep1) data_r[31:16] <= data_nx[31:16];
+    if (en_r_rep2) data_r[47:32] <= data_nx[47:32];
+    if (en_r_rep3) data_r[63:48] <= data_nx[63:48];
+end
+§§
+On the left, `if (en_r)` is one line, but `data_r` is 64 flops and each has its own enable input. `en_r` drives all 64: a fan-out of 64, four times the limit, hence four copies.
+
+On the right each copy enables 16 of the flops. The placer can now put `en_r_rep1` beside bits 31 to 16, `en_r_rep2` beside bits 47 to 32, and so on. Four short nets replace one long one.
+
+The tool can only copy a flop. That is why the attribute sits on a `reg`, and why the pipeline's `en` earlier, which starts at another module's `out_ready`, could not be fixed this way until a skid buffer put a flop at the boundary.
+</script>
+</vx-code>
+
+<section class="vx-prose">
+<h3>2. DSP block registers</h3>
+<p>A DSP block is a multiplier and an adder built into the FPGA's silicon, far faster than the same arithmetic made of LUTs. Inside it are flops you can switch on: on its inputs, after the multiplier, and on its output. They cost no fabric flops and no routing, and the block reaches its rated speed only with them on. You do not instantiate them. You write ordinary registers in the positions below and the tool packs them into the block. This listing computes <code>a*b + c</code> in three cycles.</p>
+</section>
+
+<vx-code id="dsp" lang="verilog">
+<script type="text/plain">
+§ | Declarations
+    reg [15:0] a_r, b_r;
+    reg [31:0] m_r, c_r, c_rr;
+    reg [32:0] p_r;
+§§
+None of these has a reset. A DSP block's registers have only a synchronous reset, so a register written with an asynchronous one cannot be packed into the block and stays outside as fabric flops.
+§ #dspin | Input registers
     always @(posedge clk) begin
         a_r  <= a;    b_r <= b;
+§§
+`a_r` and `b_r` hold the operands and feed the multiplier and nothing else. They become the block's input registers, which Vivado's reports call `AREG` and `BREG`.
+
+Without them, the path into the multiplier starts at whatever flop produced `a`, somewhere else on the chip, and includes the net from there to the DSP block.
+§ #dspm | Multiplier register
         m_r  <= a_r * b_r;
+§§
+`m_r` catches the product directly after the multiplier: `MREG`. It splits the block's two slow parts, so one cycle holds the multiply `a_r * b_r` and the next holds the add. This is the cut from the first listing on this page, made with a flop that already exists inside the block.
+§ #dspc | Aligning the side input
         c_r  <= c;    c_rr <= c_r;
+§§
+`c` does not go through the multiplier, but it has to meet a product that is two cycles old: one cycle for `a_r`, one for `m_r`. So `c` is delayed twice, through `c_r` and then `c_rr`. This is the alignment rule from earlier, with `c_rr` in the role of `c_d`.
+
+The block has one register on this input (`CREG`), which takes `c_rr`. `c_r` becomes an ordinary fabric flop next to the block.
+§ #dspp | Output register
         p_r  <= m_r + c_rr;
     end
 §§
-A DSP block contains optional registers at its inputs, after the multiplier and at its output. They cost no fabric flops and no routing, and the block reaches its rated speed only with them enabled.
+`p_r` catches the sum `m_r + c_rr`: `PREG`. With it, the path that leaves the block starts at a flop and not in the middle of the adder.
 
-You get them by writing registers directly around the arithmetic, with no reset or with a synchronous one. Note `c_rr`: `c` is delayed twice so that it reaches the adder together with `m_r`. Alignment again.
-§ | Block RAM output register
+Count the registers on the way from `a` to `p_r`: `a_r`, `m_r`, `p_r`. The result appears three cycles after its inputs, so a `valid` beside this block needs three flops.
+</script>
+</vx-code>
+
+<section class="vx-prose">
+<h3>3. Block RAM output register</h3>
+<p>A block RAM is also fixed silicon. Its read is clocked: the address goes in at one clock edge and the data is available after it. That data comes out several times later than a flop's 0.5 ns clock-to-Q, and the lateness is taken out of the cycle of whatever logic reads it.</p>
+</section>
+
+<vx-code id="bram" lang="verilog">
+<script type="text/plain">
+§ | The memory
     reg [W-1:0] mem [0:DEPTH-1];
     reg [W-1:0] rd, rd_r;
-
+§§
+`mem` is an array of `DEPTH` words, each `W` bits wide. Whether it becomes a block RAM or thousands of flops depends on how it is read, which is the next chunk.
+§ #ramrd | The RAM's own read
     always @(posedge clk) begin
         rd   <= mem[addr];
+§§
+The read `mem[addr]` is assigned inside a clocked block, with nothing else in the expression. That is the pattern a tool recognises as a block RAM, and `rd` is not a separate flop: it is the RAM's own output.
+
+Suppose that output is valid 2 ns after the clock edge. Logic that uses `rd` directly has 2 ns less than a full cycle, as if it carried three extra LUT levels.
+§ #ramreg | The extra register
         rd_r <= rd;
     end
 §§
-A block RAM's read output is several times slower than a flop's clock-to-Q, which eats the slack of whatever logic follows it. A second register straight after it fixes this.
+`rd_r` copies `rd` with no logic in between. The slow RAM output now has a whole cycle in which to do nothing but reach a flop, and the logic that follows starts from `rd_r` with a normal 0.5 ns clock-to-Q.
 
-`rd` is the RAM's own synchronous read. On Xilinx parts `rd_r` is absorbed into the block as its optional output register; on an iCE40 it becomes ordinary flops next to the RAM. Read latency becomes two cycles, so the matching `valid` needs two flops.
+On Xilinx parts `rd_r` is absorbed into the block as its optional output register, so it costs nothing. On an iCE40 it becomes `W` ordinary flops beside the RAM.
+
+The data for an address now arrives two cycles after the address, so the matching `valid` needs two flops.
 </script>
 </vx-code>
 
