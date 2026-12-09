@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timing closure basics</title>
+<meta name="claude:search" content="An interactive lesson on FPGA static timing: setup and hold time, clock-to-Q, slack, the critical path, Fmax, WNS and TNS. Sliders change clock period, logic depth, routing delay and clock skew and redraw a timing diagram with the resulting slack. Includes a valid/ready chain walkthrough and an annotated timing report. Light and dark technical page with Verilog listings.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one grid row per idea; the source on the left reads as one unbroken listing, its explanation sits beside it. Stripe colour = category. */
+:root{--bg:#f3f5f8;--surface:#ffffff;--code:#e9edf2;--ink:#1a2330;--muted:#5a6676;--line:#d5dbe3;--hover:#dfe6ee;--accent:#0a6c8f;
+--vx-teal:#0a6c8f;--vx-magenta:#8b2d76;--vx-amber:#8a5a00;--vx-green:#2d6e3e;--vx-blue:#2f55b5;--vx-red:#a8323a;--vx-violet:#6541a8;
+--sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#11151b;--surface:#181d25;--code:#0d1116;--ink:#e2e7ee;--muted:#93a0b1;--line:#2a323d;--hover:#1c232d;--accent:#5cc4e6;
+--vx-teal:#5cc4e6;--vx-magenta:#e391d1;--vx-amber:#e6b450;--vx-green:#7fcf8f;--vx-blue:#8eabf5;--vx-red:#f08a8f;--vx-violet:#b79cf0}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#11151b;--surface:#181d25;--code:#0d1116;--ink:#e2e7ee;--muted:#93a0b1;--line:#2a323d;--hover:#1c232d;--accent:#5cc4e6;
+--vx-teal:#5cc4e6;--vx-magenta:#e391d1;--vx-amber:#e6b450;--vx-green:#7fcf8f;--vx-blue:#8eabf5;--vx-red:#f08a8f;--vx-violet:#b79cf0}
+
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
+code,pre,kbd{font-family:var(--mono)}
+a{color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* Page chrome */
+.vx-page{max-width:1320px;margin:0 auto;padding:28px 20px 56px;display:flex;flex-direction:column;gap:22px}
+.vx-header h1{font-size:26px;font-weight:600;margin:0 0 6px;text-wrap:balance}
+.vx-header p{margin:0;color:var(--muted);max-width:68ch}
+.vx-page h2{font-size:17px;font-weight:600;margin:0;text-wrap:balance}
+.vx-page :not(pre)>code{font-size:.87em;background:var(--code);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.vx-prose{max-width:68ch}
+.vx-prose p{margin:0 0 10px}
+
+/* Cards: short standalone rules or takeaways */
+.vx-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.vx-cards>h2{grid-column:1/-1}
+.vx-cards>div{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;font-size:14px}
+.vx-cards h3{font-size:14.5px;font-weight:600;margin:0 0 4px}
+.vx-cards p{margin:0;color:var(--muted)}
+.vx-cards p+p{margin-top:6px}
+.vx-cards code{color:var(--ink)}
+
+/* vx-code: annotated listing */
+vx-code,vx-trace,vx-steps,vx-step{display:block}
+vx-code>script,vx-trace>script{display:none}
+.vx-legend{display:flex;flex-wrap:wrap;gap:8px 20px;margin:0 0 12px;font-size:13.5px;color:var(--muted)}
+.vx-legend span{display:inline-flex;align-items:center;gap:8px}
+.vx-legend i{width:4px;height:16px;border-radius:2px;background:var(--cat,var(--line))}
+.vx-listing{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface)}
+.vx-row{display:grid;grid-template-columns:var(--vx-cols);border-left:4px solid var(--cat,var(--line));transition:opacity .15s}
+.vx-row+.vx-row .vx-note{border-top:1px solid var(--line)}
+.vx-row:hover .vx-cell,.vx-row.is-active .vx-cell{background:var(--hover)}
+.has-active .vx-row:not(.is-active):not(.vx-heads){opacity:.42}
+.vx-cell{min-width:0}
+.vx-codecell{background:var(--code);font-family:var(--mono);font-size:12.5px;line-height:1.7;padding:6px 14px 6px 0}
+.vx-codecell+.vx-codecell{border-left:1px solid var(--line)}
+.vx-l{display:block;position:relative;white-space:pre-wrap;overflow-wrap:anywhere;padding-left:3.4em;min-height:1.7em}
+.vx-l::before{content:attr(data-n);position:absolute;left:0;width:2.5em;text-align:right;color:var(--muted);opacity:.7;font-variant-numeric:tabular-nums}
+.vx-l .k{font-weight:500;color:var(--cat,var(--ink))}
+.vx-l .c{color:var(--muted)}
+.vx-note{padding:8px 16px 10px;font-size:14px}
+.vx-note p{margin:0 0 6px}
+.vx-note p:last-child{margin:0}
+.vx-row:hover .vx-note code,.vx-row.is-active .vx-note code{background:var(--surface)}
+.vx-tag{display:block;font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--cat,var(--muted));margin-bottom:4px}
+.vx-heads{border-bottom:1px solid var(--line)}
+.vx-heads .vx-cell{padding:7px 16px;font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--surface)!important}
+@media (max-width:820px){
+  .vx-row{grid-template-columns:minmax(0,1fr)}
+  .vx-row+.vx-row .vx-note{border-top:0}
+  .vx-note{border-bottom:1px solid var(--line)}
+  .vx-codecell+.vx-codecell{border-left:0;border-top:1px solid var(--line)}
+  .vx-heads{display:none}
+}
+
+/* vx-steps: walkthrough controller */
+vx-steps{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 16px 14px;display:flex;flex-direction:column;gap:10px}
+vx-steps{position:sticky;top:8px;z-index:2;box-shadow:0 6px 18px -12px rgb(0 0 0 / .45);max-height:46vh;overflow-y:auto}
+.vx-steps-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.vx-steps-bar button{font:inherit;font-size:14px;line-height:1;min-width:34px;height:30px;padding:0 10px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.vx-steps-bar button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.vx-steps-bar button:disabled{opacity:.4;cursor:default}
+.vx-steps-bar button:focus-visible,vx-steps:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.vx-count{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:3.6em;text-align:center}
+.vx-steps-title{font-weight:600;font-size:15px}
+.vx-steps-hint{margin-left:auto;font-size:12.5px;color:var(--muted)}
+.vx-steps-bar .vx-steps-toggle{font-size:12.5px;height:26px;min-width:0;padding:0 8px;color:var(--muted)}
+vx-steps.is-compact .vx-trace-caption,vx-steps.is-compact vx-trace tbody tr:not(.is-current),vx-steps.is-compact vx-trace:not(:has(tr.is-current)){display:none}
+@media (max-width:820px){
+  vx-steps{top:0;padding:8px 12px 10px;gap:6px;border-radius:0 0 10px 10px;margin:0 -20px;max-height:40vh}
+  .vx-steps-hint{display:none}
+  .vx-steps-bar{gap:8px}
+  .vx-steps-bar .vx-steps-toggle{margin-left:auto}
+  .vx-steps-title{order:5;flex-basis:100%;font-size:14px}
+  vx-steps.is-compact vx-step{font-size:13.5px;line-height:1.4}
+}
+vx-step{font-size:14.5px;max-width:78ch}
+vx-step[hidden]{display:none}
+vx-step p{margin:0 0 6px}
+vx-step p:last-child{margin:0}
+
+/* vx-trace: values over steps */
+.vx-trace-wrap{overflow-x:auto}
+vx-trace table{border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.vx-trace-caption{font-size:12.5px;color:var(--muted);margin-bottom:4px}
+vx-trace th,vx-trace td{padding:3px 14px 3px 0;text-align:left;white-space:nowrap}
+vx-trace th{font-size:11.5px;font-weight:600;letter-spacing:.05em;color:var(--muted);border-bottom:1px solid var(--line)}
+vx-trace td{font-family:var(--mono);transition:opacity .15s}
+vx-trace td:first-child{font-family:var(--sans);color:var(--muted)}
+vx-trace tr.is-future td{opacity:.28}
+vx-trace tr.is-current td{color:var(--ink);font-weight:500}
+vx-trace tr.is-current td:first-child::before{content:"▸ ";color:var(--accent)}
+vx-trace tr.is-current td.is-changed{color:var(--accent)}
+</style>
+<style>
+.lab{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:14px}
+.lab h3{font-size:14.5px;font-weight:600;margin:0}
+.lab .sub{font-size:13.5px;color:var(--muted);margin:2px 0 0;max-width:78ch}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px 22px}
+.ctl label{display:flex;flex-direction:column;gap:2px;font-size:13px;color:var(--muted)}
+.ctl label b{font-family:var(--mono);font-weight:500;color:var(--ink);font-size:13.5px}
+.ctl label span{display:flex;justify-content:space-between;gap:8px}
+.ctl input[type=range]{width:100%;accent-color:var(--accent);margin:0;height:24px}
+.sch{display:flex;align-items:center;min-width:0}
+.sch .ff{flex:none;border:1.5px solid var(--vx-violet);color:var(--vx-violet);border-radius:6px;padding:8px 8px;font-size:12px;font-weight:600;text-align:center;line-height:1.25}
+.sch .w{flex:1 1 6px;min-width:4px;height:2px;background:var(--vx-amber)}
+.sch .lut{flex:1 1 26px;min-width:10px;max-width:44px;height:30px;border-radius:5px;background:var(--vx-teal);opacity:.85}
+.tl{display:grid;grid-template-columns:86px minmax(0,1fr);font-size:12.5px}
+.tl-labels>div{height:30px;display:flex;align-items:center;color:var(--muted);line-height:1.15}
+.tl-tracks{position:relative}
+.tl-tracks .row{height:30px;position:relative;border-bottom:1px dashed var(--line)}
+.tl-tracks .row>i{position:absolute;top:6px;height:18px;display:block}
+.clk>i{background:var(--line);border-left:2px solid var(--muted)}
+.clk>i.edge{border-left:3px solid var(--ink)}
+.seg-cq{background:var(--vx-violet)}
+.seg-lut{background:var(--vx-teal)}
+.seg-net{background:var(--vx-amber)}
+.seg-old{background:var(--line)}
+.win{background:repeating-linear-gradient(135deg,var(--vx-magenta) 0 3px,transparent 3px 6px);border:1px solid var(--vx-magenta)}
+.slk{border-radius:3px}
+.slk.ok{background:var(--vx-green)}
+.slk.bad{background:var(--vx-red)}
+.tl-tracks .row>em{position:absolute;top:6px;font-style:normal;font-family:var(--mono);font-size:12.5px;white-space:nowrap;padding:0 6px;line-height:18px}
+.vline{position:absolute;top:0;bottom:18px;width:0;border-left:1px dashed var(--muted);pointer-events:none}
+.axis{height:18px;position:relative;font-family:var(--mono);font-size:11px;color:var(--muted)}
+.axis span{position:absolute;top:3px;transform:translateX(-50%)}
+.axis span:first-child{transform:none}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12.5px;color:var(--muted)}
+.key span{display:inline-flex;align-items:center;gap:6px}
+.key i{width:14px;height:10px;border-radius:2px;display:inline-block}
+.eq{font-family:var(--mono);font-size:13px;background:var(--code);border-radius:8px;padding:10px 12px;overflow-x:auto;white-space:pre;line-height:1.7}
+.eq .ok{color:var(--vx-green);font-weight:500}
+.eq .bad{color:var(--vx-red);font-weight:500}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.stats div{border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.stats small{display:block;font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.stats b{font-family:var(--mono);font-weight:500;font-size:17px}
+.stats b.ok{color:var(--vx-green)}
+.stats b.bad{color:var(--vx-red)}
+.paths{width:100%;border-collapse:collapse;font-size:13px}
+.paths th{font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);text-align:left;border-bottom:1px solid var(--line);padding:4px 10px 4px 0}
+.paths td{padding:5px 10px 5px 0;font-family:var(--mono);border-bottom:1px solid var(--line)}
+.paths td.ok{color:var(--vx-green)}
+.paths td.bad{color:var(--vx-red)}
+.paths tr.live td:first-child{color:var(--accent)}
+.paths .tagc{font-family:var(--sans);font-size:11.5px;font-weight:600;color:var(--vx-red);margin-left:8px;white-space:nowrap}
+.tablewrap{overflow-x:auto}
+.unit{display:flex;flex-direction:column;gap:22px}
+</style>
+</head>
+<body>
+<main class="vx-page">
+
+<header class="vx-header">
+<h1>Timing closure basics</h1>
+<p>Every flip-flop to flip-flop path in a design has one clock period to finish its work. Timing closure means proving that all of them do. This page builds the check for one path, lets you break it with sliders, then applies it to the <code>ready</code> chain you already met on the skid buffer page.</p>
+</header>
+
+<section class="vx-cards">
+<h2>The three numbers a flip-flop comes with</h2>
+<div><h3>Clock-to-Q (T<sub>cq</sub>)</h3>
+<p>After a clock edge, the output <code>Q</code> takes this long to show the new value. It is the first delay on every path.</p></div>
+<div><h3>Setup time (T<sub>su</sub>)</h3>
+<p>The input <code>D</code> must already be stable this long <em>before</em> the clock edge. Data that arrives later may be missed or leave the flop metastable, the same failure you saw in clock-domain crossing.</p></div>
+<div><h3>Hold time (T<sub>h</sub>)</h3>
+<p><code>D</code> must stay stable this long <em>after</em> the edge. Data that changes too soon corrupts the value being captured.</p></div>
+</section>
+
+<section class="lab" aria-label="Slack explorer">
+<div>
+<h3>One register-to-register path</h3>
+<p class="sub">The launch flop sends a value on one clock edge. It passes through look-up tables (LUTs) and the wires between them, and the capture flop must take it on the next edge. Move the sliders; everything below is recomputed. The delays are round numbers of the size a mid-range FPGA gives, not any one device.</p>
+</div>
+
+<div class="ctl">
+<label><span>Clock period <b id="o-t"></b></span><input type="range" id="i-t" min="2" max="8" step="0.1" value="4"></label>
+<label><span>Logic levels (LUTs in series) <b id="o-n"></b></span><input type="range" id="i-n" min="1" max="10" step="1" value="5"></label>
+<label><span>Routing delay per net <b id="o-r"></b></span><input type="range" id="i-r" min="0.2" max="0.6" step="0.05" value="0.4"></label>
+<label><span>Clock skew (capture − launch) <b id="o-k"></b></span><input type="range" id="i-k" min="-0.5" max="0.5" step="0.05" value="0"></label>
+</div>
+
+<div class="sch" id="sch" aria-hidden="true"></div>
+
+<div>
+<h3>Setup check: does the data arrive in time for the next edge?</h3>
+<p class="sub">Time runs left to right from the launch edge. The hatched window is the stretch before the capture edge in which data must already be stable.</p>
+</div>
+<div class="tl" id="tl-setup">
+  <div class="tl-labels"><div>launch clk</div><div>data path</div><div>capture clk</div><div>must be stable</div><div>slack</div><div></div></div>
+  <div class="tl-tracks">
+    <div class="row clk" id="s-lclk"></div>
+    <div class="row" id="s-data"></div>
+    <div class="row clk" id="s-cclk"></div>
+    <div class="row" id="s-win"></div>
+    <div class="row" id="s-slack"></div>
+    <div class="axis" id="s-axis"></div>
+    <div class="vline" id="s-varr"></div>
+    <div class="vline" id="s-vreq"></div>
+  </div>
+</div>
+<div class="key">
+  <span><i class="seg-cq"></i>clock-to-Q (0.50 ns)</span>
+  <span><i class="seg-lut"></i>LUT, 0.10 ns each: logic delay</span>
+  <span><i class="seg-net"></i>net between cells: routing delay</span>
+  <span><i class="win"></i>setup time 0.10 ns + clock uncertainty 0.10 ns</span>
+</div>
+
+<div class="eq" id="eq-setup" role="status"></div>
+
+<div class="stats">
+  <div><small>Setup slack</small><b id="st-slack"></b></div>
+  <div><small>Fastest clock for this path</small><b id="st-fmax"></b></div>
+  <div><small>Routing share of the delay</small><b id="st-share"></b></div>
+  <div><small>Hold slack</small><b id="st-hold"></b></div>
+</div>
+
+<div>
+<h3>Hold check: does the old data stay long enough after the same edge?</h3>
+<p class="sub">This is a different, short path in the same design: one flop feeding the next with no logic between. Both flops see the <em>same</em> edge. The new value must not reach the second flop until its hold window has closed. Zoomed in to the two nanoseconds around the edge.</p>
+</div>
+<div class="tl" id="tl-hold">
+  <div class="tl-labels"><div>launch clk</div><div>capture clk</div><div>D of capture</div><div>must be stable</div><div>slack</div><div></div></div>
+  <div class="tl-tracks">
+    <div class="row clk" id="h-lclk"></div>
+    <div class="row clk" id="h-cclk"></div>
+    <div class="row" id="h-data"></div>
+    <div class="row" id="h-win"></div>
+    <div class="row" id="h-slack"></div>
+    <div class="axis" id="h-axis"></div>
+  </div>
+</div>
+<div class="key">
+  <span><i class="seg-old"></i>old value still at D</span>
+  <span><i class="seg-lut"></i>new value (after fastest clock-to-Q 0.20 ns + shortest net 0.15 ns)</span>
+  <span><i class="win"></i>hold time 0.10 ns</span>
+</div>
+<div class="eq" id="eq-hold" role="status"></div>
+</section>
+
+<section class="vx-cards">
+<h2>What the sliders show</h2>
+<div><h3>Slack is the margin, and its sign is the verdict</h3>
+<p>Setup slack is the time the data must arrive by, minus the time it does arrive. Positive: the path works with room to spare. Negative: the design can fail at this clock, however it behaved in simulation.</p>
+<p>Try 6 logic levels at 4 ns. Then recover the slack three ways: lengthen the period, shorten the routing, or remove a level.</p></div>
+<div><h3>Routing usually outweighs logic</h3>
+<p>Each LUT costs 0.1 ns here but the wire to reach it costs several times that. This is normal on FPGAs: 60 to 80% of a failing path is often routing. That is why placement, fan-out and fewer levels matter more than clever gates.</p></div>
+<div><h3>Hold ignores the clock period</h3>
+<p>Drag the period from 2 to 8 ns and watch hold slack: it does not move. Launch and capture happen on the same edge, so the period cancels out. A hold violation fails at every clock speed, and slowing the clock fixes nothing.</p>
+<p>Now raise the skew past +0.25 ns. The capture clock arrives late, the new data slips into the hold window, and hold fails, while setup slack got <em>better</em>.</p></div>
+<div><h3>Skew and uncertainty</h3>
+<p>Skew is the difference in clock arrival time between the two flops. Late capture clock: more time for setup, less margin for hold. Uncertainty is jitter plus tool margin, subtracted from every setup check.</p>
+<p>Hold is fixed by <em>adding</em> delay to the data, which the router does for you on a normal clock tree. It becomes your problem when you create skew yourself: gated clocks, clocks made in logic, or paths between related clocks.</p></div>
+</section>
+
+<section class="lab" aria-label="Design-wide results">
+<div>
+<h3>From one path to a whole clock domain</h3>
+<p class="sub">A design has thousands of endpoints and the tool checks each one. Here are five, with the path you control above shown in colour. The one with the least slack is the <strong>critical path</strong>: it alone decides how fast the clock can run. Push your path to 7 levels, then pull it back to 3 and see which path takes over.</p>
+</div>
+<div class="tablewrap"><table class="paths"><thead><tr><th>Endpoint</th><th>Data path</th><th>Slack</th></tr></thead><tbody id="paths"></tbody></table></div>
+<div class="stats">
+  <div><small>WNS (worst negative slack)</small><b id="st-wns"></b></div>
+  <div><small>TNS (total negative slack)</small><b id="st-tns"></b></div>
+  <div><small>Failing endpoints</small><b id="st-fail"></b></div>
+  <div><small>Fmax of the domain</small><b id="st-dfmax"></b></div>
+</div>
+<p class="sub"><strong>WNS</strong> is the slack of the worst path; despite the name it is reported even when positive, and timing is met when it is zero or more. <strong>TNS</strong> adds up every negative slack: it tells you whether you have one bad path or hundreds. <strong>Fmax</strong> is 1 / (period − WNS). Fixing the critical path only moves Fmax as far as the next path down the list. The hold equivalents are called WHS and THS.</p>
+</section>
+
+<section class="vx-prose">
+<h2>The path you already know: a chain of ready signals</h2>
+<p>On the skid buffer page, the plain pipeline stage computed <code>s_ready</code> from <code>m_ready</code> with a wire. Chain the stages and that wire becomes one long register-to-register path, running backwards through the pipeline. The walkthrough puts numbers on it using the same delays as the explorer, with a 4 ns clock (250 MHz).</p>
+</section>
+
+<div class="unit">
+<vx-steps for="chain ctrace">
+<vx-step title="A ready chain at 250 MHz">
+<p>The sink's <code>m_ready</code> comes out of a flop. From there it passes through one LUT per stage, and at the far end it drives the clock enable of the first stage's registers. Assume one LUT level and one net per stage. Step forward to lengthen the chain.</p>
+</vx-step>
+<vx-step title="One stage: plenty of slack" focus="ready ce" row="1">
+<p>Flop, one LUT, two nets, then the clock-enable pin: 0.5 + 0.1 + 2 × 0.4 = 1.4 ns. The data must arrive by 4.0 − 0.1 uncertainty − 0.1 setup = 3.8 ns. Slack is +2.4 ns.</p>
+</vx-step>
+<vx-step title="Two and four stages: each one adds 0.5 ns" focus="chain" row="3">
+<p>Every extra stage inserts one more LUT and one more net into the same path: 0.1 + 0.4 ns. At four stages the path takes 2.9 ns and the slack is down to +0.9 ns.</p>
+</vx-step>
+<vx-step title="Six stages: timing fails" focus="ready chain" row="4">
+<p>3.9 ns of delay against 3.8 ns allowed: slack −0.1 ns. No single stage is slow. The path is long because <code>ready</code> crosses six stages without meeting a flop. This is now the critical path of the design.</p>
+</vx-step>
+<vx-step title="Eight stages: Fmax falls below 200 MHz" focus="ready chain" row="5">
+<p>Slack −1.1 ns. The fastest clock this pipeline supports is 1 / (4.0 + 1.1) ns = 196 MHz, set entirely by a control signal. The data registers between stages have slack to spare.</p>
+</vx-step>
+<vx-step title="A skid buffer after stage 4 cuts the path in two" focus="cut" row="6">
+<p>The skid buffer's <code>s_ready</code> is a flop. Timing paths start and end at flops, so the one eight-stage path becomes two short ones. The longer of them is four stage LUTs plus the LUT that computes the skid's next <code>s_ready</code>: 3.4 ns, slack +0.4 ns. Timing is met with the eight stages untouched.</p>
+</vx-step>
+<vx-trace id="ctrace" caption="Longest `ready` path as the chain grows. Clock 4 ns; data must arrive by 3.8 ns">
+<script type="text/plain">
+Stages in chain            | LUT levels | Nets | Data path | Slack   | Fmax
+1                          | 1          | 2    | 1.4 ns    | +2.4 ns | 625 MHz
+2                          | 2          | 3    | 1.9 ns    | +1.9 ns | 476 MHz
+4                          | 4          | 5    | 2.9 ns    | +0.9 ns | 323 MHz
+6                          | 6          | 7    | 3.9 ns    | −0.1 ns | 244 MHz
+8                          | 8          | 9    | 4.9 ns    | −1.1 ns | 196 MHz
+8, skid buffer after 4     | 5          | 6    | 3.4 ns    | +0.4 ns | 278 MHz
+</script>
+</vx-trace>
+</vx-steps>
+
+<vx-code id="chain" lang="verilog">
+<script type="text/plain">
+§legend fwd teal Forward: valid and data
+§legend back magenta Backward: ready
+§legend - - Structural
+§ back #ready | Inside every stage
+    assign s_ready = m_ready | ~m_valid;
+§§
+One LUT. Its input `m_ready` is the previous LUT's output in the next stage down, so these LUTs form a series chain.
+§ fwd #ce
+    always @(posedge clk)
+        if (s_ready) m_data <= s_data;
+§§
+`s_ready` is the clock enable of every data register in the stage. A clock-enable pin has a setup time like `D` does, so this is where the path ends. It is also a high fan-out net: one signal to `W + 1` flops.
+§ #chain | The chain
+    genvar i;
+    generate for (i = 0; i < N; i = i + 1) begin : g
+        stage u (.clk(clk), .rst(rst),
+                 .s_valid(v[i]),   .s_data(d[i]),   .s_ready(r[i]),
+                 .m_valid(v[i+1]), .m_data(d[i+1]), .m_ready(r[i+1]));
+    end endgenerate
+§§
+`N` stages. The forward signals `v` and `d` are registered in every stage, so each forward path is one stage long.
+
+`r[N]` to `r[0]` is combinational all the way: `N` LUTs and `N + 1` nets between two flops.
+§ back #cut | Inside the skid buffer
+    always @(posedge clk)
+        if (rst)          s_ready <= 1'b1;
+        else if (m_ready) s_ready <= 1'b1;
+        else if (s_valid) s_ready <= 1'b0;
+§§
+Here `m_ready` ends at the `D` input of a flop, and `s_ready` starts fresh from that flop's output. That is all "breaking the path" means to the timing tool: a path can never be longer than flop to flop.
+</script>
+</vx-code>
+</div>
+
+<section class="vx-prose">
+<h2>Reading the timing report</h2>
+<p>This is the six-stage failure as a timing report, in the layout Vivado's <code>report_timing</code> uses; the nextpnr version for your iCEBreaker follows further down. It is simplified in one way: the clock is treated as arriving at both flops at time zero. A real report also lists the delay of the clock network to each flop, and the difference between the two is the skew.</p>
+</section>
+
+<vx-code id="report">
+<script type="text/plain">
+§legend cell teal Cell delay: counted as "logic"
+§legend net amber Net delay: counted as "route"
+§legend clk violet Clock and flop requirements
+§legend - - Summary
+§ | The verdict
+Slack (VIOLATED) :        -0.100ns  (required time - arrival time)
+  Source:                 u_sink/ready_reg/C
+  Destination:            g[0].u/m_data_reg[3]/CE
+§§
+Read this first. The sign of the slack, then where the path starts and ends: the clock pin `C` of the launch flop and the pin of the capture flop that the data reaches, here a clock enable.
+
+The names are your hierarchy, so they tell you which signal this is: the sink's `ready` reaching stage 0.
+§ clk | Which check
+  Path Group:             clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            4.000ns  (clk rise@4.000ns - clk rise@0.000ns)
+§§
+Launch and capture clocks and the time between their edges. For a path inside one clock domain the requirement is the period.
+
+Setup is checked with the slowest delays the silicon can have. A hold report says `Hold (Min at Fast Process Corner)` and its requirement is 0.000ns: same edge at both ends.
+§ | Where the time went
+  Data Path Delay:        3.900ns  (logic 1.100ns (28.2%)  route 2.800ns (71.8%))
+  Logic Levels:           6  (LUT2=6)
+§§
+The most useful two lines. Logic is clock-to-Q plus the LUTs; route is the nets.
+
+Many levels with a modest route share: the logic is too deep, so restructure or add a register. Few levels with a huge route share: the cells are far apart or the fan-out is high, which is a placement problem.
+§ clk
+  Clock Path Skew:        0.000ns
+  Clock Uncertainty:      0.100ns
+
+§§
+Skew between the two flops' clock arrivals and the uncertainty margin. A large skew on a failing path means the clocking, not the logic, deserves a look.
+§ cell | The path, cell by cell
+    Delay type              Incr(ns)  Path(ns)   Netlist Resource(s)
+    (clock clk rise edge)      0.000     0.000 r
+    FDRE (Prop_fdre_C_Q)       0.500     0.500 r  u_sink/ready_reg/Q
+§§
+The launch edge at time 0, then the launch flop's clock-to-Q. `Incr` is this element's delay, `Path` the running total.
+§ net
+    net (fo=10)                0.400     0.900    r[6]
+    LUT2 (Prop_lut2_I0_O)      0.100     1.000 r  g[5].u/s_ready_INST_0/O
+    net (fo=10)                0.400     1.400    r[5]
+    LUT2 (Prop_lut2_I0_O)      0.100     1.500 r  g[4].u/s_ready_INST_0/O
+    net (fo=10)                0.400     1.900    r[4]
+    LUT2 (Prop_lut2_I0_O)      0.100     2.000 r  g[3].u/s_ready_INST_0/O
+    net (fo=10)                0.400     2.400    r[3]
+    LUT2 (Prop_lut2_I0_O)      0.100     2.500 r  g[2].u/s_ready_INST_0/O
+    net (fo=10)                0.400     2.900    r[2]
+    LUT2 (Prop_lut2_I0_O)      0.100     3.000 r  g[1].u/s_ready_INST_0/O
+    net (fo=10)                0.400     3.400    r[1]
+    LUT2 (Prop_lut2_I0_O)      0.100     3.500 r  g[0].u/s_ready_INST_0/O
+    net (fo=10)                0.400     3.900    r[0]
+§§
+Alternating nets and cells, the same pattern as the coloured bar in the explorer. `fo` is fan-out: each `ready` net feeds the next LUT and nine clock enables.
+
+Scan the `Incr` column for the big numbers. Here nothing stands out: seven equal nets, six equal LUTs. The path is simply too long, which points to cutting it with a register.
+§
+                         arrival time                 3.900
+§§
+When the data reaches the capture flop.
+§ clk | The deadline
+    (clock clk rise edge)      4.000     4.000 r
+    clock uncertainty         -0.100     3.900
+    FDRE (Setup_fdre_C_CE)    -0.100     3.800    g[0].u/m_data_reg[3]
+                         required time                3.800
+§§
+The capture edge, less uncertainty, less the flop's setup time on its `CE` pin.
+§
+                         arrival time                -3.900
+                         slack                       -0.100
+§§
+Required minus arrival. The same subtraction as the equation under the explorer.
+</script>
+</vx-code>
+
+<section class="vx-prose">
+<h2>The same check on your two toolchains</h2>
+<p>Vivado at work and the open-source iCE40 flow at home (Yosys, nextpnr-ice40 and icetime, for the iCEBreaker's iCE40UP5K) run the same analysis and print it differently. Left and right below do the same job.</p>
+</section>
+
+<vx-code id="tools" lang="bash" columns="code code note" heads="Vivado|Yosys + nextpnr, iCEBreaker|What to know">
+<script type="text/plain">
+§ | Tell the tool the clock
+# constraints.xdc
+create_clock -period 4.000 -name clk [get_ports clk]
+§§
+# icebreaker.pcf
+set_io clk 35
+set_frequency clk 12
+§§
+Nothing is checked until the tool knows the period. Vivado takes it in nanoseconds in an XDC file. nextpnr takes megahertz: `set_frequency` in the PCF is its own extension for one named net, and `--freq` on the command line sets every clock that has no constraint of its own.
+
+A Vivado path with no clock constraint is simply not analysed, which can look like success. nextpnr falls back to 12 MHz, which happens to be the iCEBreaker's oscillator.
+§ | Run it and get the report
+synth_design -top top -part $part
+opt_design
+place_design
+route_design
+report_timing_summary -file timing_summary.rpt
+report_timing -max_paths 10
+§§
+yosys -p 'synth_ice40 -top top -json top.json' top.v
+nextpnr-ice40 --up5k --package sg48 \
+    --json top.json --pcf icebreaker.pcf \
+    --asc top.asc --freq 12 --report timing.json
+icetime -d up5k -P sg48 -p icebreaker.pcf \
+    -c 12 -t -r top.rpt top.asc
+§§
+Vivado: `report_timing_summary` gives the design-wide table with WNS, TNS, WHS and THS; `report_timing` gives per-path reports like the one above.
+
+nextpnr prints its timing report in the log as it finishes routing, and `--report` saves it as JSON. It fails the run when timing is missed unless you pass `--timing-allow-fail`. icetime is a second, independent estimate made from the finished `.asc` file; `-c` checks it against a frequency and `-t` prints the path.
+§ | Hold
+phys_opt_design -hold_fix
+§§
+# no hold-fixing step
+§§
+Vivado's router fixes hold on its own, and this option does more of it earlier. Current nextpnr reports "Hold/min time violations" but I found no pass that fixes them. On an iCE40 with every flop on a global clock net they are rare; avoid clocks made in logic and you will not meet one.
+</script>
+</vx-code>
+
+<section class="vx-prose">
+<p>Here is the six-stage <code>ready</code> chain again as nextpnr reports it for the UP5K. The line layout follows nextpnr's current source; the delays and cell names are illustrative, sized like a UP5K's, and the type labels in the first column may be worded differently in your version.</p>
+</section>
+
+<vx-code id="npr">
+<script type="text/plain">
+§legend cell teal Cell delay: counted as "logic"
+§legend net amber Net delay: counted as "routing"
+§legend clk violet Clock and flop requirements
+§legend - - Summary
+§ | Which path
+Info: Critical path report for clock 'clk$SB_IO_IN_$glb_clk' (posedge -> posedge):
+Info:       type curr  total name
+§§
+One report per clock, for its worst path only. The clock is named after the net Yosys produced: your `clk`, through its input pad, onto a global buffer.
+
+`curr` is this element's delay and `total` the running sum, like `Incr` and `Path` in Vivado.
+§ cell
+Info:   clk-to-q  1.39  1.39 Source u_sink.ready_SB_DFF_Q.O
+§§
+The launch flop. Clock-to-Q on this low-power part is about three times the 0.5 ns used above.
+§ net | Nets and LUTs
+Info:    routing  1.76  3.15 Net r[6] (5,12) -> (6,12)
+Info:                          Sink g[5].u.s_ready_SB_LUT4_O.I2
+Info:      logic  1.23  4.38 Source g[5].u.s_ready_SB_LUT4_O.O
+Info:    routing  1.76  6.14 Net r[5] (6,12) -> (7,12)
+Info:                          Sink g[4].u.s_ready_SB_LUT4_O.I2
+Info:      logic  1.23  7.37 Source g[4].u.s_ready_SB_LUT4_O.O
+Info:    routing  1.76  9.13 Net r[4] (7,12) -> (8,12)
+Info:                          Sink g[3].u.s_ready_SB_LUT4_O.I2
+Info:      logic  1.23 10.36 Source g[3].u.s_ready_SB_LUT4_O.O
+Info:    routing  1.76 12.12 Net r[3] (8,12) -> (9,12)
+Info:                          Sink g[2].u.s_ready_SB_LUT4_O.I2
+Info:      logic  1.23 13.35 Source g[2].u.s_ready_SB_LUT4_O.O
+Info:    routing  1.76 15.11 Net r[2] (9,12) -> (10,12)
+Info:                          Sink g[1].u.s_ready_SB_LUT4_O.I2
+Info:      logic  1.23 16.34 Source g[1].u.s_ready_SB_LUT4_O.O
+Info:    routing  1.76 18.10 Net r[1] (10,12) -> (11,12)
+Info:                          Sink g[0].u.s_ready_SB_LUT4_O.I2
+Info:      logic  1.23 19.33 Source g[0].u.s_ready_SB_LUT4_O.O
+Info:    routing  1.76 21.09 Net r[0] (11,12) -> (11,13)
+Info:                          Sink g[0].u.m_data_SB_DFFE_Q.E
+§§
+The same alternation. Each net shows the tile coordinates of its driver and its sink, so a long hop is visible as a big jump in `(x,y)`. Vivado gives you fan-out instead.
+
+The LUTs here are 4-input (`SB_LUT4`), not 6-input. The same logic needs more levels on an iCE40, and each level costs over a nanosecond.
+§ clk
+Info:      setup  0.47 21.56 Source g[0].u.m_data_SB_DFFE_Q.E
+§§
+nextpnr adds the capture flop's setup time to the path itself. Vivado subtracts it from the required time. The slack comes out the same.
+§ | The verdict
+Info: 9.24 ns logic, 12.32 ns routing
+Info: Max frequency for clock 'clk$SB_IO_IN_$glb_clk': 46.38 MHz (PASS at 12.00 MHz)
+§§
+The logic and routing split, then the answer. There is no WNS or TNS: nextpnr states Fmax directly, and PASS or FAIL against your target. Slack is 83.33 − 21.56 = +61.77 ns.
+
+The chain that failed at 250 MHz passes with ease at 12 MHz. Feed the same design 48 MHz from the PLL and the period is 20.83 ns: it fails by 0.73 ns, and the skid buffer is needed after all.
+§
+// Timing estimate: 21.80 ns (45.87 MHz)
+// Checking 83.33 ns (12.00 MHz) clock constraint: PASSED.
+§§
+What icetime prints for the same bitstream. Its delay model differs a little from nextpnr's, so the two never agree exactly. Believe the more pessimistic one.
+</script>
+</vx-code>
+
+<section class="vx-cards">
+<h2>Rules to keep</h2>
+<div><h3>Setup: period ≥ T<sub>cq</sub> + logic + routing + T<sub>su</sub></h3>
+<p>Adjusted by skew and uncertainty. Slack is what is left over. The worst slack in a clock domain sets its Fmax.</p></div>
+<div><h3>Hold: T<sub>cq</sub> + shortest path ≥ T<sub>h</sub> + skew</h3>
+<p>No period in it. Fixed by adding delay or removing skew, never by slowing the clock.</p></div>
+<div><h3>A path is only ever flop to flop</h3>
+<p>Combinational logic that spans many modules is one path. Negative setup slack has three cures: fewer logic levels, shorter routes, or a register in the middle. The third is pipelining, the subject of the next lesson.</p></div>
+<div><h3>About the ready-chain model</h3>
+<p>One LUT per stage is the honest picture when each stage's <code>ready</code> has logic of its own. For the bare OR shown here a synthesizer can merge several stages into one wide LUT, but the signal must still travel to every stage's clock enables, so the routing part of the delay remains.</p></div>
+</section>
+
+</main>
+<script>
+// Visual-explanations kit. Dependency-free custom elements; inline this at the END of <body>,
+// after the elements it upgrades, so their children are already parsed.
+(() => {
+  const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+
+  // Inline markup for notes: `code`, **strong**, *em*, ^sup^. Code spans are left untouched.
+  const inline = s => s.split('`').map((part, i) => i % 2
+    ? `<code>${esc(part)}</code>`
+    : esc(part)
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\*([^*\s][^*]*)\*/g, '<em>$1</em>')
+      .replace(/\^([^^\s]+)\^/g, '<sup>$1</sup>')).join('')
+  const paragraphs = lines => lines.join('\n').trim().split(/\n\s*\n/).filter(Boolean)
+    .map(p => `<p>${inline(p.replace(/\s*\n\s*/g, ' '))}</p>`).join('')
+
+  const source = el => {
+    const holder = el.querySelector(':scope > script[type="text/plain"]')
+    return (holder ? holder.textContent : el.textContent).replace(/^\s*\n/, '').replace(/\s+$/, '')
+  }
+
+  // ---- highlighting: keywords and comments only, so colour stays free for categories ----
+  const cLike = 'if else for while do return switch case break continue default struct enum static const void int char long short unsigned signed float double sizeof typedef union goto extern inline volatile'
+  const jsLike = 'const let var function return if else for while do class extends new this import export from default async await try catch finally throw typeof instanceof null undefined true false switch case break continue yield of in'
+  const LANGS = {
+    verilog: { line: ['//'], block: true, kw: 'module endmodule input output inout wire reg logic parameter localparam assign always always_ff always_comb always_latch initial begin end if else case endcase for generate endgenerate posedge negedge or function endfunction task endtask integer genvar typedef enum struct packed' },
+    vhdl: { line: ['--'], nocase: true, kw: 'entity architecture is of begin end port map generic signal variable constant process if then else elsif case when others for loop in out inout downto to library use component type subtype function procedure return and or not xor rising_edge falling_edge' },
+    c: { line: ['//'], block: true, kw: cLike },
+    cpp: { line: ['//'], block: true, kw: cLike + ' class namespace template typename public private protected virtual override auto using new delete nullptr constexpr noexcept try catch throw bool true false this operator' },
+    java: { line: ['//'], block: true, kw: cLike + ' class interface extends implements public private protected final abstract new this super import package try catch finally throw throws boolean true false null synchronized instanceof' },
+    go: { line: ['//'], block: true, kw: 'func package import var const type struct interface map chan go defer select return if else for range switch case default break continue fallthrough nil true false' },
+    rust: { line: ['//'], block: true, kw: 'fn let mut const static struct enum impl trait pub use mod crate self Self super match if else for while loop in return break continue as where type unsafe async await move ref dyn true false' },
+    js: { line: ['//'], block: true, single: true, kw: jsLike },
+    ts: { line: ['//'], block: true, single: true, kw: jsLike + ' interface type enum implements readonly public private protected as keyof namespace declare abstract' },
+    python: { line: ['#'], single: true, kw: 'def class return if elif else for while in not and or is None True False import from as with try except finally raise lambda yield async await pass break continue global nonlocal assert del' },
+    bash: { line: ['#'], single: true, kw: 'if then else elif fi for while until do done case esac in function return local export readonly declare set unset shift exit' },
+    sql: { line: ['--'], block: true, single: true, nocase: true, kw: 'select from where group by having order limit offset insert into values update set delete create table index view drop alter add join left right inner outer full cross on as and or not null is in exists between like distinct union all case when then else end with primary key foreign references default' },
+  }
+  const ALIAS = { sv: 'verilog', systemverilog: 'verilog', 'c++': 'cpp', javascript: 'js', typescript: 'ts', py: 'python', sh: 'bash', shell: 'bash', golang: 'go' }
+  const tokenizers = new Map()
+  const tokenizer = (name, extra) => {
+    const key = name + '|' + (extra || '')
+    if (tokenizers.has(key)) return tokenizers.get(key)
+    const lang = LANGS[ALIAS[name] || name] || {}
+    const words = ((lang.kw || '') + ' ' + (extra || '')).split(/\s+/).filter(Boolean)
+    const kw = new Set(lang.nocase ? words.map(w => w.toLowerCase()) : words)
+    const rx = v => v.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&')
+    const comment = [lang.block && '\\/\\*[\\s\\S]*?\\*\\/', ...(lang.line || []).map(l => rx(l) + '.*')].filter(Boolean)
+    const string = ['"(?:\\\\.|[^"\\\\\\n])*"', lang.single && "'(?:\\\\.|[^'\\\\\\n])*'"].filter(Boolean)
+    const re = new RegExp(`(${comment.join('|') || '(?!)'})|(${string.join('|')})|([A-Za-z_$][\\w$]*)`, 'g')
+    const t = { re, isKw: w => kw.has(lang.nocase ? w.toLowerCase() : w) }
+    tokenizers.set(key, t)
+    return t
+  }
+  // Returns one HTML string per source line.
+  const highlight = (text, name, extra) => {
+    const { re, isKw } = tokenizer(name, extra)
+    const lines = ['']
+    const put = (s, cls) => s.split('\n').forEach((piece, i) => {
+      if (i) lines.push('')
+      if (piece) lines[lines.length - 1] += cls ? `<span class="${cls}">${esc(piece)}</span>` : esc(piece)
+    })
+    let last = 0
+    for (const m of text.matchAll(re)) {
+      put(text.slice(last, m.index))
+      put(m[0], m[1] ? 'c' : m[3] && isKw(m[3]) ? 'k' : '')
+      last = m.index + m[0].length
+    }
+    put(text.slice(last))
+    return lines
+  }
+
+  const HUES = ['teal', 'magenta', 'amber', 'green', 'blue', 'red', 'violet']
+  const hueStyle = hue => HUES.includes(hue) ? ` style="--cat:var(--vx-${hue})"` : ''
+
+  // ---- <vx-code>: a listing split into chunks, each beside its explanation ----
+  class VxCode extends HTMLElement {
+    static observedAttributes = ['active']
+    connectedCallback() { if (!this._built) { this._built = true; this.build() } }
+    attributeChangedCallback() { if (this._built) this.applyActive() }
+
+    build() {
+      const columns = (this.getAttribute('columns') || 'code note').trim().split(/\s+/)
+      const langs = (this.getAttribute('lang') || '').trim().split(/\s+/)
+      const heads = this.hasAttribute('heads') ? this.getAttribute('heads').split('|') : null
+      const extra = this.getAttribute('keywords')
+      const legend = [], chunks = []
+      let cur = null, m
+      for (const line of source(this).split('\n')) {
+        if ((m = line.match(/^§legend\s+(\S+)\s+(\S+)\s+(.*)$/))) legend.push({ key: m[1], hue: m[2], label: m[3] })
+        else if (line.trim() === '§§') { if (cur) cur.cells.push([]) }
+        else if ((m = line.match(/^§(?:\s+(.*))?$/))) {
+          const [left, ...tag] = (m[1] || '').split('|')
+          cur = { cat: '', id: '', tag: tag.join('|').trim(), cells: [[]] }
+          for (const word of left.trim().split(/\s+/).filter(Boolean)) {
+            if (word[0] === '#') cur.id = word.slice(1); else if (word !== '-') cur.cat = word
+          }
+          chunks.push(cur)
+        } else if (cur) cur.cells[cur.cells.length - 1].push(line)
+      }
+      const hueOf = cat => (legend.find(l => l.key === cat) || { hue: cat }).hue
+      const counters = columns.map(() => Number(this.getAttribute('start') || 1))
+      const grid = columns.map(c => c === 'code' ? `minmax(0,${columns.length > 2 ? 1.2 : 1.5}fr)` : 'minmax(0,1fr)').join(' ')
+
+      let html = ''
+      if (legend.length) html += `<div class="vx-legend">${legend.map(l => `<span${hueStyle(l.hue)}><i></i>${inline(l.label)}</span>`).join('')}</div>`
+      html += `<div class="vx-listing" role="group" style="--vx-cols:${grid}">`
+      if (heads) html += `<div class="vx-row vx-heads">${columns.map((_, i) => `<div class="vx-cell">${esc((heads[i] || '').trim())}</div>`).join('')}</div>`
+      chunks.forEach((chunk, n) => {
+        let codeIndex = 0, tagged = false
+        html += `<div class="vx-row" data-n="${n + 1}" data-id="${esc(chunk.id)}"${hueStyle(hueOf(chunk.cat))}>`
+        columns.forEach((kind, i) => {
+          const lines = chunk.cells[i] || []
+          if (kind === 'code') {
+            const rendered = lines.length ? highlight(lines.join('\n'), langs[Math.min(codeIndex, langs.length - 1)] || '', extra) : []
+            codeIndex++
+            html += `<div class="vx-cell vx-codecell">${rendered.map(l => `<span class="vx-l" data-n="${counters[i]++}">${l}</span>`).join('')}</div>`
+          } else {
+            const tag = !tagged && chunk.tag ? `<span class="vx-tag">${inline(chunk.tag)}</span>` : ''
+            tagged = true
+            html += `<div class="vx-cell vx-note">${tag}${paragraphs(lines)}</div>`
+          }
+        })
+        html += '</div>'
+      })
+      this.innerHTML = html + '</div>'
+      this.applyActive()
+    }
+
+    applyActive() {
+      const wanted = (this.getAttribute('active') || '').trim().split(/\s+/).filter(Boolean)
+      let first = null
+      for (const row of this.querySelectorAll('.vx-row[data-n]')) {
+        const on = wanted.includes(row.dataset.n) || (row.dataset.id && wanted.includes(row.dataset.id))
+        row.classList.toggle('is-active', on)
+        if (on && !first) first = row
+      }
+      this.classList.toggle('has-active', !!first)
+      if (first && this._scroll) {
+        // Keep the focused chunk clear of a pinned <vx-steps> panel; move only when needed.
+        const panel = document.querySelector('vx-steps')
+        const top = 12 + (panel && getComputedStyle(panel).position === 'sticky' ? Math.max(0, panel.getBoundingClientRect().bottom) : 0)
+        const r = first.getBoundingClientRect()
+        if (r.top < top || r.bottom > innerHeight - 12) scrollBy({ top: r.top - top, behavior: 'smooth' })
+      }
+      this._scroll = false
+    }
+
+    // Called by <vx-steps>: a step's focus="id other-id" picks the active chunks.
+    vxStep({ step, initial }) {
+      this._scroll = !initial
+      const focus = step.getAttribute('focus')
+      if (focus) this.setAttribute('active', focus); else this.removeAttribute('active')
+    }
+  }
+
+  // ---- <vx-trace>: a table of values, one row per moment; the current row is marked ----
+  class VxTrace extends HTMLElement {
+    static observedAttributes = ['row']
+    connectedCallback() { if (!this._built) { this._built = true; this.build() } }
+    attributeChangedCallback() { if (this._built) this.applyRow() }
+
+    build() {
+      const rows = source(this).split('\n').filter(l => l.trim()).map(l => l.split('|').map(c => c.trim()))
+      const [head, ...body] = rows
+      const caption = this.getAttribute('caption')
+      this.innerHTML = `${caption ? `<div class="vx-trace-caption">${inline(caption)}</div>` : ''}<div class="vx-trace-wrap"><table>`
+        + `<thead><tr>${head.map(h => `<th scope="col">${inline(h)}</th>`).join('')}</tr></thead><tbody>`
+        + body.map((r, i) => `<tr>${r.map((c, j) => `<td${i && j && body[i - 1][j] !== c ? ' class="is-changed"' : ''}>${inline(c)}</td>`).join('')}</tr>`).join('')
+        + '</tbody></table></div>'
+      this.applyRow()
+    }
+
+    applyRow() {
+      const row = Number(this.getAttribute('row')) || 0
+      this.querySelectorAll('tbody tr').forEach((tr, i) => {
+        tr.classList.toggle('is-current', row === i + 1)
+        tr.classList.toggle('is-future', row > 0 && i + 1 > row)
+      })
+    }
+
+    vxStep({ step }) {
+      const row = step.getAttribute('row')
+      if (row) this.setAttribute('row', row); else this.removeAttribute('row')
+    }
+  }
+
+  // ---- <vx-steps for="id id">: steps through <vx-step> children and drives the named targets ----
+  class VxSteps extends HTMLElement {
+    connectedCallback() {
+      if (this._built) return
+      this._built = true
+      this.steps = [...this.querySelectorAll(':scope > vx-step')]
+      this.index = 0
+      const bar = document.createElement('div')
+      bar.className = 'vx-steps-bar'
+      bar.innerHTML = '<button type="button" data-d="-1" aria-label="Previous step">←</button>'
+        + '<span class="vx-count" aria-live="polite"></span>'
+        + '<button type="button" data-d="1" aria-label="Next step">→</button>'
+        + '<span class="vx-steps-title"></span><span class="vx-steps-hint">← → keys step</span>'
+        + '<button type="button" class="vx-steps-toggle" aria-expanded="true"></button>'
+      // Compact: only the current trace row shows, so the pinned panel stays short on small screens.
+      const toggle = bar.querySelector('.vx-steps-toggle')
+      const setCompact = on => {
+        this.classList.toggle('is-compact', on)
+        toggle.setAttribute('aria-expanded', String(!on))
+        toggle.textContent = on ? 'Show all' : 'Show less'
+      }
+      setCompact(matchMedia('(max-width:820px)').matches)
+      bar.addEventListener('click', e => {
+        const b = e.target.closest('button')
+        if (b === toggle) setCompact(!this.classList.contains('is-compact'))
+        else if (b) this.go(this.index + Number(b.dataset.d))
+      })
+      this.prepend(bar)
+      this.bar = bar
+      this._key = e => {
+        if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return
+        if (e.target.closest && e.target.closest('input,textarea,select,[contenteditable]')) return
+        if (e.key === 'ArrowRight') { e.preventDefault(); this.go(this.index + 1) }
+        if (e.key === 'ArrowLeft') { e.preventDefault(); this.go(this.index - 1) }
+      }
+      document.addEventListener('keydown', this._key)
+      this.go(0, true)
+    }
+    disconnectedCallback() { document.removeEventListener('keydown', this._key) }
+
+    go(i, initial = false) {
+      if (!this.steps.length) return
+      this.index = Math.max(0, Math.min(this.steps.length - 1, i))
+      const step = this.steps[this.index]
+      this.steps.forEach(s => { s.hidden = s !== step })
+      this.bar.querySelector('.vx-count').textContent = `${this.index + 1} / ${this.steps.length}`
+      this.bar.querySelector('.vx-steps-title').textContent = step.getAttribute('title') || ''
+      this.bar.querySelector('[data-d="-1"]').disabled = this.index === 0
+      this.bar.querySelector('[data-d="1"]').disabled = this.index === this.steps.length - 1
+      const detail = { index: this.index + 1, step, initial }
+      for (const id of (this.getAttribute('for') || '').split(/\s+/).filter(Boolean)) {
+        const target = document.getElementById(id)
+        if (target && target.vxStep) target.vxStep(detail)
+      }
+      // Page-specific visuals can listen for this instead of implementing vxStep.
+      this.dispatchEvent(new CustomEvent('vx-step', { bubbles: true, detail }))
+    }
+  }
+
+  customElements.define('vx-code', VxCode)
+  customElements.define('vx-trace', VxTrace)
+  customElements.define('vx-steps', VxSteps)
+})()
+</script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id)
+  const K = { cq: 500, lut: 100, su: 100, unc: 100, hold: 100, cqMin: 200, netMin: 150 }
+  const ns = ps => (Math.abs(ps) / 1000).toFixed(2)
+  const sg = ps => (ps < 0 ? '−' : '+') + ns(ps)
+  const mhz = ps => ps > 0 ? Math.round(1e6 / ps) + ' MHz' : '–'
+  const cls = ps => ps < 0 ? 'bad' : 'ok'
+  const seg = (c, l, w, title) => `<i class="${c}" style="left:${l}%;width:${Math.max(w, 0)}%"${title ? ` title="${title}"` : ''}></i>`
+  const AX = 9000, HMIN = -600, HSPAN = 1800
+  const sp = ps => ps / AX * 100
+  const hp = ps => (ps - HMIN) / HSPAN * 100
+  const clip = (a, b, lo, hi) => [Math.max(a, lo), Math.min(b, hi)]
+
+  const others = [
+    ['u_fifo/rd_ptr_reg[3]/D', 2100], ['u_crc/state_reg[7]/D', 2900],
+    ['u_mux/sel_reg/D', 3300], ['u_hdr/len_reg[11]/D', 3600],
+  ]
+
+  function render() {
+    const T = Math.round($('i-t').value * 1000), n = +$('i-n').value
+    const net = Math.round($('i-r').value * 1000), skew = Math.round($('i-k').value * 1000)
+    $('o-t').textContent = `${ns(T)} ns · ${mhz(T)}`
+    $('o-n').textContent = n
+    $('o-r').textContent = `${ns(net)} ns`
+    $('o-k').textContent = `${sg(skew)} ns`
+
+    const logic = n * K.lut, route = (n + 1) * net, arr = K.cq + logic + route
+    const req = T + skew - K.unc - K.su, slack = req - arr
+    const hslack = K.cqMin + K.netMin - K.hold - skew
+
+    // schematic
+    let s = '<span class="ff">launch<br>flop</span>'
+    for (let i = 0; i < n; i++) s += '<span class="w"></span><span class="lut"></span>'
+    $('sch').innerHTML = s + '<span class="w"></span><span class="ff">capture<br>flop</span>'
+
+    // setup timeline
+    let h = ''
+    for (let t = 0; t < AX; t += T) { const [a, b] = clip(t, t + T / 2, 0, AX); h += seg(t === 0 ? 'edge' : '', sp(a), sp(b - a)) }
+    $('s-lclk').innerHTML = h
+    h = ''
+    for (let t = skew - T; t < AX; t += T) { const [a, b] = clip(t, t + T / 2, 0, AX); if (b > a) h += seg(t === skew + T ? 'edge' : '', sp(a), sp(b - a)) }
+    $('s-cclk').innerHTML = h
+    let x = 0
+    h = seg('seg-cq', 0, sp(K.cq), 'clock-to-Q'); x = K.cq
+    for (let i = 0; i <= n; i++) {
+      h += seg('seg-net', sp(x), sp(net), 'net'); x += net
+      if (i < n) { h += seg('seg-lut', sp(x), sp(K.lut), 'LUT'); x += K.lut }
+    }
+    $('s-data').innerHTML = h
+    $('s-win').innerHTML = seg('win', sp(req), sp(K.unc + K.su))
+    const lo = Math.min(arr, req), hi = Math.max(arr, req)
+    const right = sp(hi) > 70
+    $('s-slack').innerHTML = seg('slk ' + cls(slack), sp(lo), Math.max(sp(hi - lo), .4))
+      + `<em style="${right ? `right:${100 - sp(lo)}%` : `left:${sp(hi)}%`};color:var(--vx-${slack < 0 ? 'red' : 'green'})">${sg(slack)} ns</em>`
+    $('s-varr').style.left = sp(arr) + '%'
+    $('s-vreq').style.left = sp(req) + '%'
+
+    $('eq-setup').innerHTML =
+      `slack = (period + skew − uncertainty − setup) − (clk-to-Q + logic + routing)\n`
+      + `      = (${ns(T)} ${skew < 0 ? '−' : '+'} ${ns(skew)} − ${ns(K.unc)} − ${ns(K.su)}) − (${ns(K.cq)} + ${n} × ${ns(K.lut)} + ${n + 1} × ${ns(net)})\n`
+      + `      = ${ns(req)} − ${ns(arr)}  =  <span class="${cls(slack)}">${sg(slack)} ns  ${slack < 0 ? 'VIOLATED' : 'MET'}</span>`
+
+    // hold timeline
+    $('h-lclk').innerHTML = seg('edge', hp(0), 100 - hp(0))
+    $('h-cclk').innerHTML = seg('edge', hp(skew), 100 - hp(skew))
+    const newAt = K.cqMin + K.netMin
+    $('h-data').innerHTML = seg('seg-old', 0, hp(newAt)) + seg('seg-lut', hp(newAt), 100 - hp(newAt))
+    $('h-win').innerHTML = seg('win', hp(skew), HSPAN ? K.hold / HSPAN * 100 : 0)
+    const hEnd = skew + K.hold, hl = Math.min(hEnd, newAt), hh = Math.max(hEnd, newAt)
+    $('h-slack').innerHTML = seg('slk ' + cls(hslack), hp(hl), Math.max((hh - hl) / HSPAN * 100, .4))
+      + `<em style="left:${hp(hh)}%;color:var(--vx-${hslack < 0 ? 'red' : 'green'})">${sg(hslack)} ns</em>`
+    $('eq-hold').innerHTML =
+      `hold slack = (fastest clk-to-Q + shortest path) − (hold + skew)\n`
+      + `           = (${ns(K.cqMin)} + ${ns(K.netMin)}) − (${ns(K.hold)} ${skew < 0 ? '−' : '+'} ${ns(skew)})`
+      + `  =  <span class="${cls(hslack)}">${sg(hslack)} ns  ${hslack < 0 ? 'VIOLATED' : 'MET'}</span>     (no period anywhere)`
+
+    // stats
+    const set = (id, text, c) => { const e = $(id); e.textContent = text; e.className = c || '' }
+    set('st-slack', sg(slack) + ' ns', cls(slack))
+    set('st-fmax', mhz(T - slack))
+    set('st-share', Math.round(route / arr * 100) + '%')
+    set('st-hold', sg(hslack) + ' ns', cls(hslack))
+
+    // domain table
+    const rows = others.map(([name, d]) => ({ name, d, slack: T - K.unc - K.su - d }))
+    rows.push({ name: 'the path above', d: arr, slack, live: true })
+    rows.sort((a, b) => a.slack - b.slack)
+    $('paths').innerHTML = rows.map((r, i) =>
+      `<tr class="${r.live ? 'live' : ''}"><td>${r.name}${i ? '' : '<span class="tagc">critical path</span>'}</td><td>${ns(r.d)} ns</td><td class="${cls(r.slack)}">${sg(r.slack)} ns</td></tr>`).join('')
+    const wns = rows[0].slack, neg = rows.filter(r => r.slack < 0)
+    const tns = neg.reduce((a, r) => a + r.slack, 0)
+    set('st-wns', sg(wns) + ' ns', cls(wns))
+    set('st-tns', (tns < 0 ? '−' : '') + ns(tns) + ' ns', neg.length ? 'bad' : 'ok')
+    set('st-fail', `${neg.length} of ${rows.length}`, neg.length ? 'bad' : 'ok')
+    set('st-dfmax', mhz(T - wns))
+  }
+
+  const axis = (id, ticks, pos, fmt) => { $(id).innerHTML = ticks.map(t => `<span style="left:${pos(t)}%">${fmt(t)}</span>`).join('') }
+  axis('s-axis', [0, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000], sp, t => t / 1000 + (t ? '' : ' ns'))
+  axis('h-axis', [-500, 0, 500, 1000], hp, t => (t < 0 ? '−' : '') + Math.abs(t) / 1000 + (t === -500 ? ' ns' : ''))
+  for (const id of ['i-t', 'i-n', 'i-r', 'i-k']) $(id).addEventListener('input', render)
+  render()
+})()
+</script>
+</body>
+</html>

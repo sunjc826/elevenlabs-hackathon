@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Retiming and pipelining</title>
+<meta name="claude:search" content="An interactive lesson on FPGA pipelining and register retiming. Step through the same datapath before and after a pipeline register, then place registers in a chain of logic levels to see Fmax, latency and throughput change and balance them with one button. Covers aligning parallel paths, pipelining under valid/ready, what blocks retiming, register duplication and DSP and block RAM registers. Light and dark technical page with Verilog listings.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one grid row per idea; the source on the left reads as one unbroken listing, its explanation sits beside it. Stripe colour = category. */
+:root{--bg:#f3f5f8;--surface:#ffffff;--code:#e9edf2;--ink:#1a2330;--muted:#5a6676;--line:#d5dbe3;--hover:#dfe6ee;--accent:#0a6c8f;
+--vx-teal:#0a6c8f;--vx-magenta:#8b2d76;--vx-amber:#8a5a00;--vx-green:#2d6e3e;--vx-blue:#2f55b5;--vx-red:#a8323a;--vx-violet:#6541a8;
+--sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#11151b;--surface:#181d25;--code:#0d1116;--ink:#e2e7ee;--muted:#93a0b1;--line:#2a323d;--hover:#1c232d;--accent:#5cc4e6;
+--vx-teal:#5cc4e6;--vx-magenta:#e391d1;--vx-amber:#e6b450;--vx-green:#7fcf8f;--vx-blue:#8eabf5;--vx-red:#f08a8f;--vx-violet:#b79cf0}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#11151b;--surface:#181d25;--code:#0d1116;--ink:#e2e7ee;--muted:#93a0b1;--line:#2a323d;--hover:#1c232d;--accent:#5cc4e6;
+--vx-teal:#5cc4e6;--vx-magenta:#e391d1;--vx-amber:#e6b450;--vx-green:#7fcf8f;--vx-blue:#8eabf5;--vx-red:#f08a8f;--vx-violet:#b79cf0}
+
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
+code,pre,kbd{font-family:var(--mono)}
+a{color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* Page chrome */
+.vx-page{max-width:1320px;margin:0 auto;padding:28px 20px 56px;display:flex;flex-direction:column;gap:22px}
+.vx-header h1{font-size:26px;font-weight:600;margin:0 0 6px;text-wrap:balance}
+.vx-header p{margin:0;color:var(--muted);max-width:68ch}
+.vx-page h2{font-size:17px;font-weight:600;margin:0;text-wrap:balance}
+.vx-page :not(pre)>code{font-size:.87em;background:var(--code);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.vx-prose{max-width:68ch}
+.vx-prose p{margin:0 0 10px}
+
+/* Cards: short standalone rules or takeaways */
+.vx-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.vx-cards>h2{grid-column:1/-1}
+.vx-cards>div{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;font-size:14px}
+.vx-cards h3{font-size:14.5px;font-weight:600;margin:0 0 4px}
+.vx-cards p{margin:0;color:var(--muted)}
+.vx-cards p+p{margin-top:6px}
+.vx-cards code{color:var(--ink)}
+
+/* vx-code: annotated listing */
+vx-code,vx-trace,vx-steps,vx-step{display:block}
+vx-code>script,vx-trace>script{display:none}
+.vx-legend{display:flex;flex-wrap:wrap;gap:8px 20px;margin:0 0 12px;font-size:13.5px;color:var(--muted)}
+.vx-legend span{display:inline-flex;align-items:center;gap:8px}
+.vx-legend i{width:4px;height:16px;border-radius:2px;background:var(--cat,var(--line))}
+.vx-listing{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface)}
+.vx-row{display:grid;grid-template-columns:var(--vx-cols);border-left:4px solid var(--cat,var(--line));transition:opacity .15s}
+.vx-row+.vx-row .vx-note{border-top:1px solid var(--line)}
+.vx-row:hover .vx-cell,.vx-row.is-active .vx-cell{background:var(--hover)}
+.has-active .vx-row:not(.is-active):not(.vx-heads){opacity:.42}
+.vx-cell{min-width:0}
+.vx-codecell{background:var(--code);font-family:var(--mono);font-size:12.5px;line-height:1.7;padding:6px 14px 6px 0}
+.vx-codecell+.vx-codecell{border-left:1px solid var(--line)}
+.vx-l{display:block;position:relative;white-space:pre-wrap;overflow-wrap:anywhere;padding-left:3.4em;min-height:1.7em}
+.vx-l::before{content:attr(data-n);position:absolute;left:0;width:2.5em;text-align:right;color:var(--muted);opacity:.7;font-variant-numeric:tabular-nums}
+.vx-l .k{font-weight:500;color:var(--cat,var(--ink))}
+.vx-l .c{color:var(--muted)}
+.vx-note{padding:8px 16px 10px;font-size:14px}
+.vx-note p{margin:0 0 6px}
+.vx-note p:last-child{margin:0}
+.vx-row:hover .vx-note code,.vx-row.is-active .vx-note code{background:var(--surface)}
+.vx-tag{display:block;font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--cat,var(--muted));margin-bottom:4px}
+.vx-heads{border-bottom:1px solid var(--line)}
+.vx-heads .vx-cell{padding:7px 16px;font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--surface)!important}
+@media (max-width:820px){
+  .vx-row{grid-template-columns:minmax(0,1fr)}
+  .vx-row+.vx-row .vx-note{border-top:0}
+  .vx-note{border-bottom:1px solid var(--line)}
+  .vx-codecell+.vx-codecell{border-left:0;border-top:1px solid var(--line)}
+  .vx-heads{display:none}
+}
+
+/* vx-steps: walkthrough controller */
+vx-steps{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 16px 14px;display:flex;flex-direction:column;gap:10px}
+vx-steps{position:sticky;top:8px;z-index:2;box-shadow:0 6px 18px -12px rgb(0 0 0 / .45);max-height:46vh;overflow-y:auto}
+.vx-steps-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.vx-steps-bar button{font:inherit;font-size:14px;line-height:1;min-width:34px;height:30px;padding:0 10px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.vx-steps-bar button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.vx-steps-bar button:disabled{opacity:.4;cursor:default}
+.vx-steps-bar button:focus-visible,vx-steps:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.vx-count{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:3.6em;text-align:center}
+.vx-steps-title{font-weight:600;font-size:15px}
+.vx-steps-hint{margin-left:auto;font-size:12.5px;color:var(--muted)}
+.vx-steps-bar .vx-steps-toggle{font-size:12.5px;height:26px;min-width:0;padding:0 8px;color:var(--muted)}
+vx-steps.is-compact .vx-trace-caption,vx-steps.is-compact vx-trace tbody tr:not(.is-current),vx-steps.is-compact vx-trace:not(:has(tr.is-current)){display:none}
+@media (max-width:820px){
+  vx-steps{top:0;padding:8px 12px 10px;gap:6px;border-radius:0 0 10px 10px;margin:0 -20px;max-height:40vh}
+  .vx-steps-hint{display:none}
+  .vx-steps-bar{gap:8px}
+  .vx-steps-bar .vx-steps-toggle{margin-left:auto}
+  .vx-steps-title{order:5;flex-basis:100%;font-size:14px}
+  vx-steps.is-compact vx-step{font-size:13.5px;line-height:1.4}
+}
+vx-step{font-size:14.5px;max-width:78ch}
+vx-step[hidden]{display:none}
+vx-step p{margin:0 0 6px}
+vx-step p:last-child{margin:0}
+
+/* vx-trace: values over steps */
+.vx-trace-wrap{overflow-x:auto}
+vx-trace table{border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.vx-trace-caption{font-size:12.5px;color:var(--muted);margin-bottom:4px}
+vx-trace th,vx-trace td{padding:3px 14px 3px 0;text-align:left;white-space:nowrap}
+vx-trace th{font-size:11.5px;font-weight:600;letter-spacing:.05em;color:var(--muted);border-bottom:1px solid var(--line)}
+vx-trace td{font-family:var(--mono);transition:opacity .15s}
+vx-trace td:first-child{font-family:var(--sans);color:var(--muted)}
+vx-trace tr.is-future td{opacity:.28}
+vx-trace tr.is-current td{color:var(--ink);font-weight:500}
+vx-trace tr.is-current td:first-child::before{content:"▸ ";color:var(--accent)}
+vx-trace tr.is-current td.is-changed{color:var(--accent)}
+</style>
+<style>
+.lab{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:14px}
+.lab h3{font-size:14.5px;font-weight:600;margin:0}
+.lab .sub{font-size:13.5px;color:var(--muted);margin:2px 0 0;max-width:78ch}
+.unit{display:flex;flex-direction:column;gap:22px}
+.chainwrap{overflow-x:auto;padding-bottom:4px}
+.chain{display:flex;align-items:center;gap:2px;min-width:max-content}
+.chain .ff{border:1.5px solid var(--vx-violet);color:var(--vx-violet);border-radius:6px;height:38px;padding:0 8px;font-size:12px;font-weight:600;display:flex;align-items:center}
+.chain .lut{width:26px;height:38px;border-radius:5px;background:var(--vx-teal);color:var(--surface);font-family:var(--mono);font-size:11.5px;display:flex;align-items:center;justify-content:center}
+.chain button{width:24px;height:38px;padding:0;border-radius:5px;border:1.5px dashed var(--line);background:transparent;color:var(--muted);font:600 12px var(--sans);cursor:pointer}
+.chain button:hover{border-color:var(--vx-violet);color:var(--vx-violet)}
+.chain button:focus-visible,.btns button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.chain button[aria-pressed=true]{border:1.5px solid var(--vx-violet);background:var(--vx-violet);color:var(--surface)}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.btns button{font:inherit;font-size:13.5px;height:32px;padding:0 12px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.btns button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.btns button:disabled{opacity:.45;cursor:default}
+.stages{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 12px;align-items:center;font-size:13px}
+.stages .nm{color:var(--muted);white-space:nowrap}
+.stages .tr{position:relative;height:18px;background:var(--code);border-radius:3px;overflow:hidden}
+.stages .tr i{position:absolute;top:0;bottom:0;left:0;background:var(--vx-teal)}
+.stages .tr i.crit{background:var(--vx-red)}
+.stages .tr u{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(135deg,var(--muted) 0 2px,transparent 2px 6px);opacity:.55}
+.stages .v{font-family:var(--mono);white-space:nowrap}
+.stages .v.crit{color:var(--vx-red)}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12.5px;color:var(--muted)}
+.key span{display:inline-flex;align-items:center;gap:6px}
+.key i{width:14px;height:10px;border-radius:2px;display:inline-block}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.stats div{border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.stats small{display:block;font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.stats b{font-family:var(--mono);font-weight:500;font-size:17px}
+.stats span{display:block;font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main class="vx-page">
+
+<header class="vx-header">
+<h1>Retiming and pipelining</h1>
+<p>When a path has negative slack because it is simply too long, the cure is a register in the middle. Pipelining adds registers and changes latency; retiming moves the registers you already have and does not. This page uses the delay numbers from the timing closure lesson: 0.5 ns clock-to-Q, 0.1 ns per LUT, 0.4 ns per net, 0.1 ns setup, 0.1 ns uncertainty.</p>
+</header>
+
+<div class="unit">
+<vx-steps for="sop ptrace">
+<vx-step title="One datapath, written two ways">
+<p>Both modules compute <code>a*b + c*d</code>. A new set of inputs arrives every cycle for four cycles. Each table row shows the values during that cycle. Step forward and compare when each version's <code>y</code> appears.</p>
+</vx-step>
+<vx-step title="Cycle 1: the first inputs arrive" focus="mul add" row="1">
+<p>The inputs are 2, 3, 4, 5. Before: both multiplies and the add must all finish within this cycle. After: only the two multiplies must finish; the add is someone else's cycle.</p>
+</vx-step>
+<vx-step title="Cycle 2: before has an answer, after has half of one" focus="mul" row="2">
+<p>Before shows <code>y</code> = 2·3 + 4·5 = 26. After holds the two products, 6 and 20, in <code>p</code> and <code>q</code>, and its multipliers are already working on the second input set.</p>
+</vx-step>
+<vx-step title="Cycle 3: the same answer, one cycle later" focus="add" row="3">
+<p>After now shows 26. That is the cost: latency went from one cycle to two. Note what <code>p</code> and <code>q</code> hold meanwhile: the products of input set 2. Two computations are in flight at once, one per stage.</p>
+</vx-step>
+<vx-step title="Cycles 4 and 5: one result per cycle from both" row="5">
+<p>Each version delivers a new <code>y</code> on every cycle. Counted in cycles the throughput is identical; the extra register delayed the stream but did not thin it.</p>
+</vx-step>
+<vx-step title="What the extra cycle bought" focus="mul add" row="6">
+<p>Count the multiply as 6 LUT levels and the add as 3. Before: one 9-level path needs a 5.6 ns period, 179 MHz. After: the worst stage is the 6-level multiply at 4.1 ns, 244 MHz. So throughput rises from 179 to 244 million results a second, while latency in time grows from 1 × 5.6 = 5.6 ns to 2 × 4.1 = 8.2 ns. Pipelining trades latency for clock rate.</p>
+</vx-step>
+<vx-trace id="ptrace" caption="Values during each cycle. Inputs go to 0 after cycle 4">
+<script type="text/plain">
+Cycle | a, b, c, d | Before: y | After: p | After: q | After: y
+1     | 2, 3, 4, 5 | x         | x        | x        | x
+2     | 1, 7, 2, 2 | 26        | 6        | 20       | x
+3     | 3, 3, 3, 3 | 11        | 7        | 4        | 26
+4     | 5, 2, 1, 9 | 18        | 9        | 9        | 11
+5     | 0, 0, 0, 0 | 19        | 10       | 9        | 18
+6     | 0, 0, 0, 0 | 0         | 0        | 0        | 19
+</script>
+</vx-trace>
+</vx-steps>
+
+<vx-code id="sop" lang="verilog" columns="code code note" heads="Before: one stage|After: two stages|What changed">
+<script type="text/plain">
+§
+module sop (
+    input  wire        clk,
+    input  wire [15:0] a, b, c, d,
+    output reg  [32:0] y
+);
+§§
+module sop (
+    input  wire        clk,
+    input  wire [15:0] a, b, c, d,
+    output reg  [32:0] y
+);
+§§
+Same ports. A caller cannot see the difference except that the answer arrives a cycle later.
+§ #mul | The cut
+§§
+    reg [31:0] p, q;
+
+    always @(posedge clk) begin
+        p <= a * b;
+        q <= c * d;
+    end
+§§
+The pipeline registers. They sit where the long path is cut: after the multiplies, before the add.
+
+Everything crossing the cut is registered. Here that is two 32-bit values, so the cut costs 64 flops. Cut where the datapath is narrow when you have the choice.
+§ #add | The result
+    always @(posedge clk)
+        y <= a * b + c * d;
+§§
+    always @(posedge clk)
+        y <= p + q;
+§§
+Before, the path into `y` is multiplier then adder. After, it is the adder alone, fed by flops.
+§
+endmodule
+§§
+endmodule
+§§
+On a real FPGA the multiply maps to a DSP block instead of LUTs; that case is at the end of the page.
+</script>
+</vx-code>
+</div>
+
+<section class="lab" aria-label="Register placement explorer">
+<div>
+<h3>Where to cut: place the registers yourself</h3>
+<p class="sub">Twelve LUT levels between two flops. Click a slot between two LUTs to put a pipeline register there, click again to remove it. Each stage needs 0.5 ns per level plus 1.1 ns of fixed overhead (clock-to-Q, setup, uncertainty and one extra net). The slowest stage sets the clock for all of them.</p>
+</div>
+<div class="chainwrap"><div class="chain" id="chain"></div></div>
+<div class="btns">
+  <button type="button" id="b-bad">One register, badly placed</button>
+  <button type="button" id="b-bal">Balance these registers (retime)</button>
+  <button type="button" id="b-clr">Remove all</button>
+</div>
+<div class="stages" id="stages"></div>
+<div class="key">
+  <span><i style="background:var(--vx-red)"></i>critical stage: sets the period</span>
+  <span><i style="background:var(--vx-teal)"></i>other stages</span>
+  <span><i style="background:repeating-linear-gradient(135deg,var(--muted) 0 2px,transparent 2px 6px)"></i>slack the stage cannot use</span>
+</div>
+<div class="stats">
+  <div><small>Pipeline registers</small><b id="x-reg"></b></div>
+  <div><small>Latency</small><b id="x-lat"></b></div>
+  <div><small>Clock period</small><b id="x-per"></b><span>the worst stage</span></div>
+  <div><small>Fmax = throughput</small><b id="x-fmax"></b><span id="x-gain"></span></div>
+  <div><small>Latency in time</small><b id="x-ns"></b><span>cycles × period</span></div>
+</div>
+</section>
+
+<section class="vx-cards">
+<h2>Three things to try in it</h2>
+<div><h3>An uneven cut wastes the register</h3>
+<p>Press "One register, badly placed". The stages are 2 and 10 levels: Fmax goes from 141 to only 164 MHz, and the short stage idles for most of every cycle. Now press "Balance". Same one register, stages of 6 and 6, 244 MHz.</p></div>
+<div><h3>Balancing is retiming</h3>
+<p>The Balance button adds nothing. It moves the registers you placed, so latency stays the same and only Fmax changes. That is exactly what a synthesis tool's retiming pass does, and why it is free in cycles.</p></div>
+<div><h3>Returns diminish</h3>
+<p>Fill every slot: 11 registers, 625 MHz, but latency in time has grown from 7.1 to 19.2 ns. The 1.1 ns overhead is paid once per stage and never shrinks, so each extra register buys less. Real designs stop at the clock rate they need.</p></div>
+</section>
+
+<section class="vx-prose">
+<h2>Parallel paths must stay aligned</h2>
+<p>A pipeline register delays everything that passes through it by one cycle. Any value that meets that data later, but did not pass through the register, is now one cycle too new. Every path that reconverges needs the same number of registers, even when one of them has no logic to cut.</p>
+</section>
+
+<vx-code id="align" lang="verilog" columns="code code note" heads="Misaligned|Aligned|Why">
+<script type="text/plain">
+§
+always @(posedge clk) begin
+    p <= a * b;
+    y <= p + c;
+end
+§§
+always @(posedge clk) begin
+    p   <= a * b;
+    c_d <= c;
+    y   <= p + c_d;
+end
+§§
+Computing `a*b + c` in two stages. `p` is the product of the inputs from one cycle ago.
+
+On the left, `c` is this cycle's value: the sum mixes two different input sets. On the right, `c_d` is a delay register with no logic in front of it. Its only job is to make `c` as old as `p`.
+</script>
+</vx-code>
+
+<vx-trace caption="Three input sets: 2·3 + 10, 4·5 + 100, 1·1 + 1000. The correct answers are 16, 120, 1001">
+<script type="text/plain">
+Cycle | a, b | c    | p  | c_d  | Misaligned y | Aligned y
+1     | 2, 3 | 10   | x  | x    | x            | x
+2     | 4, 5 | 100  | 6  | 10   | x            | x
+3     | 1, 1 | 1000 | 20 | 100  | 106          | 16
+4     | 0, 0 | 0    | 1  | 1000 | 1020         | 120
+5     | 0, 0 | 0    | 0  | 0    | 1            | 1001
+</script>
+</vx-trace>
+
+<section class="vx-prose">
+<h2>Pipelining under valid/ready</h2>
+<p>The same alignment rule applies to control. <code>valid</code> is a parallel path beside the data, so it needs a register wherever the data gets one. <code>ready</code> travels the other way, and a stall has to freeze every stage at once or words are overwritten. That is where the skid buffer comes back.</p>
+</section>
+
+<vx-code id="vr" lang="verilog">
+<script type="text/plain">
+§legend fwd teal Forward: valid and data
+§legend back magenta Backward: ready
+§legend - - Structural
+§ fwd | Valid travels with the data
+    always @(posedge clk) begin
+        p <= a * b;
+        q <= c * d;
+        y <= p + q;
+    end
+
+    always @(posedge clk)
+        if (rst) {out_valid, v1} <= 2'b00;
+        else     {out_valid, v1} <= {v1, in_valid};
+§§
+Two data stages, so two valid flops: `v1` says whether `p` and `q` hold a real word, `out_valid` says the same for `y`.
+
+Only the valid bits are reset. The data registers need no reset, because nothing looks at them while valid is 0. This saves routing and, as you will see below, leaves the tool free to retime them.
+
+This version cannot be stalled. It is correct only if the consumer always accepts.
+§ back | A bare enable: correct, and slow
+    wire en = out_ready | ~out_valid;
+    assign in_ready = en;
+
+    always @(posedge clk) if (en) begin
+        p <= a * b;   q <= c * d;   v1        <= in_valid;
+        y <= p + q;                 out_valid <= v1;
+    end
+§§
+To accept backpressure, freeze the whole pipeline unless the output word is being taken or is empty.
+
+It works, but look at `en` with lesson 1's eyes. It starts at `out_ready`, an input from another module, and ends at the clock enable of every flop in every stage: 99 loads here, and at `in_ready` on its way upstream. Each stage added lengthens and loads this one path.
+§ back | Register ready at the boundary
+    skid #(.W(33)) u_out (
+        .clk(clk), .rst(rst),
+        .s_valid(out_valid), .s_data(y),      .s_ready(y_ready),
+        .m_valid(m_valid),   .m_data(m_data), .m_ready(m_ready));
+
+    wire en = y_ready | ~out_valid;
+§§
+A skid buffer on the output. `y_ready` is its registered `s_ready`, so `en` now begins at a flop inside this module, one LUT away. Whatever the downstream module does with `m_ready` no longer adds to this path.
+
+A plain register in the same place would not do: it has nowhere to put the word that arrives during the cycle it takes to notice the stall.
+</script>
+</vx-code>
+
+<section class="vx-cards">
+<div><h3>Long pipelines: more than one cut</h3>
+<p>A single enable across twenty stages still has a huge fan-out. Split the pipeline into groups of a few stages with a skid buffer between groups, or build each stage as a register slice with its own <code>valid</code> and <code>ready</code>.</p></div>
+<div><h3>Blocks that cannot stall</h3>
+<p>Some pipelines have no enable at all, such as a DSP or RAM primitive with fixed latency. Let them run freely, carry <code>valid</code> beside them, and collect the output in a FIFO. Drop <code>in_ready</code> while the FIFO has fewer free slots than there are words in flight.</p></div>
+</section>
+
+<section class="vx-prose">
+<h2>Retiming: let the tool place the registers</h2>
+<p>Balancing by hand means rewriting arithmetic to move a register by half a multiplier. Retiming hands that job to synthesis: you write the right <em>number</em> of register stages, and the tool slides them forwards or backwards across the logic until the stages are even. The circuit's behaviour at its ports and its latency do not change. The flop count can: one register at a gate's output becomes one on each input when it moves backwards.</p>
+</section>
+
+<vx-code id="retime" lang="verilog">
+<script type="text/plain">
+§ | Written for retiming
+    (* retiming_backward = 1 *) reg [32:0] y1, y2;
+
+    always @(posedge clk) begin
+        y1 <= a * b + c * d;
+        y2 <= y1;
+    end
+§§
+As written this is the worst cut possible: all nine levels before `y1`, none before `y2`. But `y2` is a plain flop with no reset and no enable, so the tool may pull it back into the arithmetic and land near the 5 and 4 level split.
+
+The attribute is Vivado's per-register form, and it means nothing to Yosys. The comparison further down shows what each of your two toolchains does with this code.
+</script>
+</vx-code>
+
+<section class="vx-cards">
+<h2>What stops a register from moving</h2>
+<div><h3>Resets</h3>
+<p>A moved register needs a reset value that makes the circuit start exactly as before. Moving backwards across logic, such a value often does not exist. Asynchronous resets block retiming almost always. Reset the valid bits, not the datapath.</p></div>
+<div><h3>Clock enables</h3>
+<p>Registers can merge or cross logic together only if they share the same clock, enable and reset. A per-stage stall enable ties each register to its stage.</p></div>
+<div><h3>High fan-out</h3>
+<p>Pushing a register forward past a point where the signal fans out needs one copy on every branch. Tools give up beyond a modest number of branches.</p></div>
+<div><h3>Registers inside fixed primitives</h3>
+<p>Flops packed into I/O pads, DSP blocks and block RAMs sit at fixed places in the silicon. The tool will not pull them out into the fabric, and logic cannot move into them.</p></div>
+<div><h3>Registers you told it to keep</h3>
+<p><code>DONT_TOUCH</code> or <code>KEEP</code>, anything named by a multicycle or false-path constraint, and synchronizer flops marked <code>ASYNC_REG</code>. Those last must never be retimed: logic between the two flops of a synchronizer defeats it.</p></div>
+<div><h3>Feedback loops</h3>
+<p>Retiming keeps the number of registers around any loop. An accumulator or a state machine that feeds itself in one cycle has one register in its loop, and no amount of moving creates a second. Such paths need a different algorithm, not a retiming switch.</p></div>
+</section>
+
+<section class="vx-prose">
+<h2>Related levers</h2>
+<p>Two more ways to shorten a path with registers, both for the routing side of the delay.</p>
+</section>
+
+<vx-code id="levers" lang="verilog">
+<script type="text/plain">
+§ | Register duplication
+    (* max_fanout = 16 *) reg en_r;
+§§
+A signal that drives hundreds of loads has to reach all of them, wherever they were placed. The tool can copy the driving register so each copy serves a small nearby group.
+
+This is the remedy for the pipeline enable above, and it only applies to signals that come from a register: one more reason to register `ready`. Prefer the attribute, or the tool's automatic replication, over hand-made copies, which synthesis tends to merge back into one.
+§ | DSP block registers
+    always @(posedge clk) begin
+        a_r  <= a;    b_r <= b;
+        m_r  <= a_r * b_r;
+        c_r  <= c;    c_rr <= c_r;
+        p_r  <= m_r + c_rr;
+    end
+§§
+A DSP block contains optional registers at its inputs, after the multiplier and at its output. They cost no fabric flops and no routing, and the block reaches its rated speed only with them enabled.
+
+You get them by writing registers directly around the arithmetic, with no reset or with a synchronous one. Note `c_rr`: `c` is delayed twice so that it reaches the adder together with `m_r`. Alignment again.
+§ | Block RAM output register
+    reg [W-1:0] mem [0:DEPTH-1];
+    reg [W-1:0] rd, rd_r;
+
+    always @(posedge clk) begin
+        rd   <= mem[addr];
+        rd_r <= rd;
+    end
+§§
+A block RAM's read output is several times slower than a flop's clock-to-Q, which eats the slack of whatever logic follows it. A second register straight after it fixes this.
+
+`rd` is the RAM's own synchronous read. On Xilinx parts `rd_r` is absorbed into the block as its optional output register; on an iCE40 it becomes ordinary flops next to the RAM. Read latency becomes two cycles, so the matching `valid` needs two flops.
+</script>
+</vx-code>
+
+<section class="vx-prose">
+<h2>What each of your toolchains does for you</h2>
+<p>Vivado at work automates most of this page. The open-source flow for the iCEBreaker (Yosys and nextpnr-ice40 on an iCE40UP5K) automates much less, so at home the register placement you write is close to the placement you get.</p>
+</section>
+
+<vx-code id="tools" lang="bash" columns="code code note" heads="Vivado, 7-series and UltraScale|Yosys + nextpnr, iCE40UP5K|What to know">
+<script type="text/plain">
+§ | Retiming
+synth_design -top top -part $part -global_retiming on
+phys_opt_design -retime
+§§
+yosys -p 'synth_ice40 -top top -dff -json top.json' top.v
+§§
+Vivado retimes in synthesis and again after placement, when real routing delays are known. Older releases spell the synthesis switch `-retiming`; run `synth_design -help` on the version you have. The `retiming_forward` and `retiming_backward` attributes pick single registers.
+
+Yosys has no equivalent to rely on. Older releases had `synth_ice40 -retime`; the current source still accepts the flag and ignores it. `-dff` lets the logic optimiser see across flops, which is not a balancing pass. nextpnr's `--opt-timing` is an experimental post-placement pass. On the iCEBreaker, put each register where it should be.
+§ | High fan-out
+(* max_fanout = 16 *) reg en_r;
+
+phys_opt_design -fanout_opt
+§§
+(* keep *) reg en_a, en_b;
+always @(posedge clk) begin
+    en_a <= en_nx;
+    en_b <= en_nx;
+end
+§§
+Vivado replicates registers from the attribute, and physical optimisation does it unasked on failing paths.
+
+I found no automatic replication in the open flow. Duplicate by hand and split the loads between the copies; mark the copies `keep`, because Yosys may otherwise merge identical flops back into one. nextpnr can also carry a high fan-out enable or reset on one of the iCE40's eight global networks.
+§ | Multiplier registers
+# inferred into DSP48E1 / DSP48E2
+# registers: AREG BREG MREG PREG
+phys_opt_design -dsp_register_opt
+§§
+yosys -p 'synth_ice40 -top top -dsp -json top.json' top.v
+# SB_MAC16 registers: A_REG B_REG C_REG D_REG
+#   PIPELINE_16x16_MULT_REG1 PIPELINE_16x16_MULT_REG2
+§§
+Vivado puts a multiply into a DSP48 automatically and pulls the registers you wrote around it into the block.
+
+Yosys builds multipliers out of LUTs unless you pass `-dsp`. With it, large multiplies use the UP5K's `SB_MAC16` blocks, 16×16 each. Registers written directly around the multiply can be packed into the block. A LUT multiplier on a UP5K is many slow levels deep, so check the log to see that you got an `SB_MAC16`.
+§ | Block RAM registers
+# RAMB36E1 / RAMB36E2
+# optional output register: DOA_REG, DOB_REG
+phys_opt_design -bram_register_opt
+§§
+# SB_RAM40_4K: read is registered once, always
+# SB_SPRAM256KA: only with 'synth_ice40 -spram'
+§§
+A Xilinx block RAM has an optional second register on its output, and Vivado can move a nearby register into or out of it.
+
+`SB_RAM40_4K` has one synchronous read stage and no optional second one, so a register after it is made of fabric flops. That is still worth a cycle: the RAM's output is slow. The UP5K's large single-port RAMs, `SB_SPRAM256KA` (16 bits wide, 16K deep), are inferred only when you ask with `-spram`.
+</script>
+</vx-code>
+
+<section class="vx-cards">
+<div><h3>At home, pipelining starts at tens of megahertz</h3>
+<p>A UP5K's LUT and net each cost over a nanosecond, and its LUTs have four inputs, so the same logic is deeper and each level slower. At the iCEBreaker's 12 MHz almost anything fits in a cycle. Use the PLL to run at 40 MHz or more and paths of ten levels begin to fail.</p></div>
+<div><h3>Balance by hand, with the report as your guide</h3>
+<p>nextpnr's critical path report names the cells on the slowest stage. Move the register in the source, rebuild, and read the new Fmax. This is the loop the explorer above imitates, and the one Vivado's retiming saves you.</p></div>
+</section>
+
+<section class="vx-cards">
+<h2>Rules to keep</h2>
+<div><h3>Pipelining adds registers; retiming moves them</h3>
+<p>Pipelining changes latency and must be designed in. Retiming keeps latency and can be left to the tool, provided the registers are free to move.</p></div>
+<div><h3>The slowest stage sets the clock</h3>
+<p>Balance the stages before adding more. An extra register in the wrong place costs flops and a cycle of latency for almost no Fmax.</p></div>
+<div><h3>Everything that reconverges gets the same delay</h3>
+<p>Side inputs, <code>valid</code>, tags and addresses all need matching registers. Under backpressure the stall must stop every stage in the same cycle, and <code>ready</code> gets registered with a skid buffer, not a bare flop.</p></div>
+</section>
+
+</main>
+<script>
+// Visual-explanations kit. Dependency-free custom elements; inline this at the END of <body>,
+// after the elements it upgrades, so their children are already parsed.
+(() => {
+  const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+
+  // Inline markup for notes: `code`, **strong**, *em*, ^sup^. Code spans are left untouched.
+  const inline = s => s.split('`').map((part, i) => i % 2
+    ? `<code>${esc(part)}</code>`
+    : esc(part)
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\*([^*\s][^*]*)\*/g, '<em>$1</em>')
+      .replace(/\^([^^\s]+)\^/g, '<sup>$1</sup>')).join('')
+  const paragraphs = lines => lines.join('\n').trim().split(/\n\s*\n/).filter(Boolean)
+    .map(p => `<p>${inline(p.replace(/\s*\n\s*/g, ' '))}</p>`).join('')
+
+  const source = el => {
+    const holder = el.querySelector(':scope > script[type="text/plain"]')
+    return (holder ? holder.textContent : el.textContent).replace(/^\s*\n/, '').replace(/\s+$/, '')
+  }
+
+  // ---- highlighting: keywords and comments only, so colour stays free for categories ----
+  const cLike = 'if else for while do return switch case break continue default struct enum static const void int char long short unsigned signed float double sizeof typedef union goto extern inline volatile'
+  const jsLike = 'const let var function return if else for while do class extends new this import export from default async await try catch finally throw typeof instanceof null undefined true false switch case break continue yield of in'
+  const LANGS = {
+    verilog: { line: ['//'], block: true, kw: 'module endmodule input output inout wire reg logic parameter localparam assign always always_ff always_comb always_latch initial begin end if else case endcase for generate endgenerate posedge negedge or function endfunction task endtask integer genvar typedef enum struct packed' },
+    vhdl: { line: ['--'], nocase: true, kw: 'entity architecture is of begin end port map generic signal variable constant process if then else elsif case when others for loop in out inout downto to library use component type subtype function procedure return and or not xor rising_edge falling_edge' },
+    c: { line: ['//'], block: true, kw: cLike },
+    cpp: { line: ['//'], block: true, kw: cLike + ' class namespace template typename public private protected virtual override auto using new delete nullptr constexpr noexcept try catch throw bool true false this operator' },
+    java: { line: ['//'], block: true, kw: cLike + ' class interface extends implements public private protected final abstract new this super import package try catch finally throw throws boolean true false null synchronized instanceof' },
+    go: { line: ['//'], block: true, kw: 'func package import var const type struct interface map chan go defer select return if else for range switch case default break continue fallthrough nil true false' },
+    rust: { line: ['//'], block: true, kw: 'fn let mut const static struct enum impl trait pub use mod crate self Self super match if else for while loop in return break continue as where type unsafe async await move ref dyn true false' },
+    js: { line: ['//'], block: true, single: true, kw: jsLike },
+    ts: { line: ['//'], block: true, single: true, kw: jsLike + ' interface type enum implements readonly public private protected as keyof namespace declare abstract' },
+    python: { line: ['#'], single: true, kw: 'def class return if elif else for while in not and or is None True False import from as with try except finally raise lambda yield async await pass break continue global nonlocal assert del' },
+    bash: { line: ['#'], single: true, kw: 'if then else elif fi for while until do done case esac in function return local export readonly declare set unset shift exit' },
+    sql: { line: ['--'], block: true, single: true, nocase: true, kw: 'select from where group by having order limit offset insert into values update set delete create table index view drop alter add join left right inner outer full cross on as and or not null is in exists between like distinct union all case when then else end with primary key foreign references default' },
+  }
+  const ALIAS = { sv: 'verilog', systemverilog: 'verilog', 'c++': 'cpp', javascript: 'js', typescript: 'ts', py: 'python', sh: 'bash', shell: 'bash', golang: 'go' }
+  const tokenizers = new Map()
+  const tokenizer = (name, extra) => {
+    const key = name + '|' + (extra || '')
+    if (tokenizers.has(key)) return tokenizers.get(key)
+    const lang = LANGS[ALIAS[name] || name] || {}
+    const words = ((lang.kw || '') + ' ' + (extra || '')).split(/\s+/).filter(Boolean)
+    const kw = new Set(lang.nocase ? words.map(w => w.toLowerCase()) : words)
+    const rx = v => v.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&')
+    const comment = [lang.block && '\\/\\*[\\s\\S]*?\\*\\/', ...(lang.line || []).map(l => rx(l) + '.*')].filter(Boolean)
+    const string = ['"(?:\\\\.|[^"\\\\\\n])*"', lang.single && "'(?:\\\\.|[^'\\\\\\n])*'"].filter(Boolean)
+    const re = new RegExp(`(${comment.join('|') || '(?!)'})|(${string.join('|')})|([A-Za-z_$][\\w$]*)`, 'g')
+    const t = { re, isKw: w => kw.has(lang.nocase ? w.toLowerCase() : w) }
+    tokenizers.set(key, t)
+    return t
+  }
+  // Returns one HTML string per source line.
+  const highlight = (text, name, extra) => {
+    const { re, isKw } = tokenizer(name, extra)
+    const lines = ['']
+    const put = (s, cls) => s.split('\n').forEach((piece, i) => {
+      if (i) lines.push('')
+      if (piece) lines[lines.length - 1] += cls ? `<span class="${cls}">${esc(piece)}</span>` : esc(piece)
+    })
+    let last = 0
+    for (const m of text.matchAll(re)) {
+      put(text.slice(last, m.index))
+      put(m[0], m[1] ? 'c' : m[3] && isKw(m[3]) ? 'k' : '')
+      last = m.index + m[0].length
+    }
+    put(text.slice(last))
+    return lines
+  }
+
+  const HUES = ['teal', 'magenta', 'amber', 'green', 'blue', 'red', 'violet']
+  const hueStyle = hue => HUES.includes(hue) ? ` style="--cat:var(--vx-${hue})"` : ''
+
+  // ---- <vx-code>: a listing split into chunks, each beside its explanation ----
+  class VxCode extends HTMLElement {
+    static observedAttributes = ['active']
+    connectedCallback() { if (!this._built) { this._built = true; this.build() } }
+    attributeChangedCallback() { if (this._built) this.applyActive() }
+
+    build() {
+      const columns = (this.getAttribute('columns') || 'code note').trim().split(/\s+/)
+      const langs = (this.getAttribute('lang') || '').trim().split(/\s+/)
+      const heads = this.hasAttribute('heads') ? this.getAttribute('heads').split('|') : null
+      const extra = this.getAttribute('keywords')
+      const legend = [], chunks = []
+      let cur = null, m
+      for (const line of source(this).split('\n')) {
+        if ((m = line.match(/^§legend\s+(\S+)\s+(\S+)\s+(.*)$/))) legend.push({ key: m[1], hue: m[2], label: m[3] })
+        else if (line.trim() === '§§') { if (cur) cur.cells.push([]) }
+        else if ((m = line.match(/^§(?:\s+(.*))?$/))) {
+          const [left, ...tag] = (m[1] || '').split('|')
+          cur = { cat: '', id: '', tag: tag.join('|').trim(), cells: [[]] }
+          for (const word of left.trim().split(/\s+/).filter(Boolean)) {
+            if (word[0] === '#') cur.id = word.slice(1); else if (word !== '-') cur.cat = word
+          }
+          chunks.push(cur)
+        } else if (cur) cur.cells[cur.cells.length - 1].push(line)
+      }
+      const hueOf = cat => (legend.find(l => l.key === cat) || { hue: cat }).hue
+      const counters = columns.map(() => Number(this.getAttribute('start') || 1))
+      const grid = columns.map(c => c === 'code' ? `minmax(0,${columns.length > 2 ? 1.2 : 1.5}fr)` : 'minmax(0,1fr)').join(' ')
+
+      let html = ''
+      if (legend.length) html += `<div class="vx-legend">${legend.map(l => `<span${hueStyle(l.hue)}><i></i>${inline(l.label)}</span>`).join('')}</div>`
+      html += `<div class="vx-listing" role="group" style="--vx-cols:${grid}">`
+      if (heads) html += `<div class="vx-row vx-heads">${columns.map((_, i) => `<div class="vx-cell">${esc((heads[i] || '').trim())}</div>`).join('')}</div>`
+      chunks.forEach((chunk, n) => {
+        let codeIndex = 0, tagged = false
+        html += `<div class="vx-row" data-n="${n + 1}" data-id="${esc(chunk.id)}"${hueStyle(hueOf(chunk.cat))}>`
+        columns.forEach((kind, i) => {
+          const lines = chunk.cells[i] || []
+          if (kind === 'code') {
+            const rendered = lines.length ? highlight(lines.join('\n'), langs[Math.min(codeIndex, langs.length - 1)] || '', extra) : []
+            codeIndex++
+            html += `<div class="vx-cell vx-codecell">${rendered.map(l => `<span class="vx-l" data-n="${counters[i]++}">${l}</span>`).join('')}</div>`
+          } else {
+            const tag = !tagged && chunk.tag ? `<span class="vx-tag">${inline(chunk.tag)}</span>` : ''
+            tagged = true
+            html += `<div class="vx-cell vx-note">${tag}${paragraphs(lines)}</div>`
+          }
+        })
+        html += '</div>'
+      })
+      this.innerHTML = html + '</div>'
+      this.applyActive()
+    }
+
+    applyActive() {
+      const wanted = (this.getAttribute('active') || '').trim().split(/\s+/).filter(Boolean)
+      let first = null
+      for (const row of this.querySelectorAll('.vx-row[data-n]')) {
+        const on = wanted.includes(row.dataset.n) || (row.dataset.id && wanted.includes(row.dataset.id))
+        row.classList.toggle('is-active', on)
+        if (on && !first) first = row
+      }
+      this.classList.toggle('has-active', !!first)
+      if (first && this._scroll) {
+        // Keep the focused chunk clear of a pinned <vx-steps> panel; move only when needed.
+        const panel = document.querySelector('vx-steps')
+        const top = 12 + (panel && getComputedStyle(panel).position === 'sticky' ? Math.max(0, panel.getBoundingClientRect().bottom) : 0)
+        const r = first.getBoundingClientRect()
+        if (r.top < top || r.bottom > innerHeight - 12) scrollBy({ top: r.top - top, behavior: 'smooth' })
+      }
+      this._scroll = false
+    }
+
+    // Called by <vx-steps>: a step's focus="id other-id" picks the active chunks.
+    vxStep({ step, initial }) {
+      this._scroll = !initial
+      const focus = step.getAttribute('focus')
+      if (focus) this.setAttribute('active', focus); else this.removeAttribute('active')
+    }
+  }
+
+  // ---- <vx-trace>: a table of values, one row per moment; the current row is marked ----
+  class VxTrace extends HTMLElement {
+    static observedAttributes = ['row']
+    connectedCallback() { if (!this._built) { this._built = true; this.build() } }
+    attributeChangedCallback() { if (this._built) this.applyRow() }
+
+    build() {
+      const rows = source(this).split('\n').filter(l => l.trim()).map(l => l.split('|').map(c => c.trim()))
+      const [head, ...body] = rows
+      const caption = this.getAttribute('caption')
+      this.innerHTML = `${caption ? `<div class="vx-trace-caption">${inline(caption)}</div>` : ''}<div class="vx-trace-wrap"><table>`
+        + `<thead><tr>${head.map(h => `<th scope="col">${inline(h)}</th>`).join('')}</tr></thead><tbody>`
+        + body.map((r, i) => `<tr>${r.map((c, j) => `<td${i && j && body[i - 1][j] !== c ? ' class="is-changed"' : ''}>${inline(c)}</td>`).join('')}</tr>`).join('')
+        + '</tbody></table></div>'
+      this.applyRow()
+    }
+
+    applyRow() {
+      const row = Number(this.getAttribute('row')) || 0
+      this.querySelectorAll('tbody tr').forEach((tr, i) => {
+        tr.classList.toggle('is-current', row === i + 1)
+        tr.classList.toggle('is-future', row > 0 && i + 1 > row)
+      })
+    }
+
+    vxStep({ step }) {
+      const row = step.getAttribute('row')
+      if (row) this.setAttribute('row', row); else this.removeAttribute('row')
+    }
+  }
+
+  // ---- <vx-steps for="id id">: steps through <vx-step> children and drives the named targets ----
+  class VxSteps extends HTMLElement {
+    connectedCallback() {
+      if (this._built) return
+      this._built = true
+      this.steps = [...this.querySelectorAll(':scope > vx-step')]
+      this.index = 0
+      const bar = document.createElement('div')
+      bar.className = 'vx-steps-bar'
+      bar.innerHTML = '<button type="button" data-d="-1" aria-label="Previous step">←</button>'
+        + '<span class="vx-count" aria-live="polite"></span>'
+        + '<button type="button" data-d="1" aria-label="Next step">→</button>'
+        + '<span class="vx-steps-title"></span><span class="vx-steps-hint">← → keys step</span>'
+        + '<button type="button" class="vx-steps-toggle" aria-expanded="true"></button>'
+      // Compact: only the current trace row shows, so the pinned panel stays short on small screens.
+      const toggle = bar.querySelector('.vx-steps-toggle')
+      const setCompact = on => {
+        this.classList.toggle('is-compact', on)
+        toggle.setAttribute('aria-expanded', String(!on))
+        toggle.textContent = on ? 'Show all' : 'Show less'
+      }
+      setCompact(matchMedia('(max-width:820px)').matches)
+      bar.addEventListener('click', e => {
+        const b = e.target.closest('button')
+        if (b === toggle) setCompact(!this.classList.contains('is-compact'))
+        else if (b) this.go(this.index + Number(b.dataset.d))
+      })
+      this.prepend(bar)
+      this.bar = bar
+      this._key = e => {
+        if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return
+        if (e.target.closest && e.target.closest('input,textarea,select,[contenteditable]')) return
+        if (e.key === 'ArrowRight') { e.preventDefault(); this.go(this.index + 1) }
+        if (e.key === 'ArrowLeft') { e.preventDefault(); this.go(this.index - 1) }
+      }
+      document.addEventListener('keydown', this._key)
+      this.go(0, true)
+    }
+    disconnectedCallback() { document.removeEventListener('keydown', this._key) }
+
+    go(i, initial = false) {
+      if (!this.steps.length) return
+      this.index = Math.max(0, Math.min(this.steps.length - 1, i))
+      const step = this.steps[this.index]
+      this.steps.forEach(s => { s.hidden = s !== step })
+      this.bar.querySelector('.vx-count').textContent = `${this.index + 1} / ${this.steps.length}`
+      this.bar.querySelector('.vx-steps-title').textContent = step.getAttribute('title') || ''
+      this.bar.querySelector('[data-d="-1"]').disabled = this.index === 0
+      this.bar.querySelector('[data-d="1"]').disabled = this.index === this.steps.length - 1
+      const detail = { index: this.index + 1, step, initial }
+      for (const id of (this.getAttribute('for') || '').split(/\s+/).filter(Boolean)) {
+        const target = document.getElementById(id)
+        if (target && target.vxStep) target.vxStep(detail)
+      }
+      // Page-specific visuals can listen for this instead of implementing vxStep.
+      this.dispatchEvent(new CustomEvent('vx-step', { bubbles: true, detail }))
+    }
+  }
+
+  customElements.define('vx-code', VxCode)
+  customElements.define('vx-trace', VxTrace)
+  customElements.define('vx-steps', VxSteps)
+})()
+</script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id)
+  const N = 12, cuts = new Set()
+  const need = k => 500 * k + 1100              // ps: clk-to-Q 500 + k LUTs + (k+1) nets + setup 100 + uncertainty 100
+  const ns = ps => (ps / 1000).toFixed(1)
+  const mhz = ps => Math.round(1e6 / ps)
+  const BASE = need(N)
+
+  const chain = $('chain')
+  let h = '<span class="ff">in</span>'
+  for (let i = 1; i <= N; i++) {
+    h += `<span class="lut">${i}</span>`
+    if (i < N) h += `<button type="button" data-g="${i}" aria-pressed="false" aria-label="Register after level ${i}" title="Register after level ${i}">+</button>`
+  }
+  chain.innerHTML = h + '<span class="ff">out</span>'
+
+  function render() {
+    for (const b of chain.querySelectorAll('button')) {
+      const on = cuts.has(+b.dataset.g)
+      b.setAttribute('aria-pressed', on)
+      b.textContent = on ? 'R' : '+'
+    }
+    const pos = [...cuts].sort((a, b) => a - b), sizes = []
+    let prev = 0
+    for (const p of [...pos, N]) { sizes.push(p - prev); prev = p }
+    const worst = Math.max(...sizes.map(need))
+    const crit = sizes.findIndex(k => need(k) === worst)
+    $('stages').innerHTML = sizes.map((k, i) => {
+      const d = need(k), c = i === crit ? ' crit' : ''
+      return `<span class="nm">Stage ${i + 1} · ${k} level${k > 1 ? 's' : ''}</span>`
+        + `<span class="tr"><i class="${c.trim()}" style="width:${d / BASE * 100}%"></i><u style="left:${d / BASE * 100}%;width:${(worst - d) / BASE * 100}%"></u></span>`
+        + `<span class="v${c}">${ns(d)} ns</span>`
+    }).join('')
+    const S = sizes.length
+    $('x-reg').textContent = pos.length
+    $('x-lat').textContent = `${S} cycle${S > 1 ? 's' : ''}`
+    $('x-per').textContent = `${ns(worst)} ns`
+    $('x-fmax').textContent = `${mhz(worst)} MHz`
+    $('x-gain').textContent = pos.length ? `${(BASE / worst).toFixed(2)}× the unpipelined 141 MHz` : 'no pipeline registers yet'
+    $('x-ns').textContent = `${ns(S * worst)} ns`
+    const even = Math.max(...balanced(pos.length).sizes.map(need))
+    $('b-bal').disabled = !pos.length || even === worst
+  }
+  function balanced(r) {
+    const S = r + 1, sizes = [], at = []
+    let acc = 0
+    for (let i = 0; i < S; i++) { const k = Math.floor(N / S) + (i < N % S ? 1 : 0); sizes.push(k); acc += k; if (i < S - 1) at.push(acc) }
+    return { sizes, at }
+  }
+  const setCuts = list => { cuts.clear(); list.forEach(c => cuts.add(c)); render() }
+  chain.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return
+    const g = +b.dataset.g
+    cuts.has(g) ? cuts.delete(g) : cuts.add(g)
+    render()
+  })
+  $('b-bad').addEventListener('click', () => setCuts([2]))
+  $('b-bal').addEventListener('click', () => setCuts(balanced(cuts.size).at))
+  $('b-clr').addEventListener('click', () => setCuts([]))
+  render()
+})()
+</script>
+</body>
+</html>
