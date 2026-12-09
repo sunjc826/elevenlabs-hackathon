@@ -53,12 +53,12 @@ The player publishes `--clip-duration` from loaded media metadata and `--clip-de
 pnpm generate
 pnpm test
 pnpm typecheck
-pnpm build                  # slidev build --base /elevenlabs-hackathon/
+pnpm build                  # slidev build --base /elevenlabs-hackathon/deck/
 pnpm exec playwright install chromium
 pnpm test:browser   # static-build media, navigation and layout checks
 ```
 
-The workflow in `../.github/workflows/incident-pages.yml` builds this directory and publishes `dist/` through GitHub Pages. It runs on pushes to main and can also be dispatched manually. Pages uses **GitHub Actions** as its publishing source. This workflow is the only publisher; it deploys the built deck directly without a branch deployment or a legacy-publisher wait. The intended URL is https://sunjc826.github.io/elevenlabs-hackathon/ . The Cloudflare Last Train Worker is not part of this deployment.
+The workflow in `../.github/workflows/incident-pages.yml` builds this directory, then `node ../pages/build.mjs` assembles the published site in `../pages/dist`: an index page at the root, this deck under `deck/`, and the learning pages from `../visualizations` under `visualizations/`. It runs on pushes to main and can also be dispatched manually. Pages uses **GitHub Actions** as its publishing source. This workflow is the only publisher; it deploys the assembled site directly without a branch deployment or a legacy-publisher wait. The deck's URL is https://sunjc826.github.io/elevenlabs-hackathon/deck/ . It was first published at the site root; the site's `404.html` redirects those old slide links to `deck/`, and boots the deck for slide URLs under `deck/`. The Cloudflare Last Train Worker is not part of this deployment.
 
 `results.md` records duration, latency, response credit headers and the limitations of the listening comparison. Headless Chromium checks playback behavior and mobile controls; a physical-phone listening review remains a separate check. Portrait phones display a scaled 16:9 slide; rotate to landscape to inspect evidence text.
 
