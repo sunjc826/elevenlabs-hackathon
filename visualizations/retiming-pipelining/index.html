@@ -269,7 +269,7 @@ vx-trace tr.is-current td.is-changed{color:var(--accent)}
 <p>Each version delivers a new <code>y</code> on every cycle. Counted in cycles the throughput is identical; the extra register delayed the stream but did not thin it.</p>
 </vx-step>
 <vx-step title="What the extra cycle bought" focus="mul add" row="6">
-<p>Count the multiply as 6 LUT levels and the add as 3. Before: one 9-level path needs a 5.6 ns period, 179 MHz. After: the worst stage is the 6-level multiply at 4.1 ns, 244 MHz. So throughput rises from 179 to 244 million results a second, while latency in time grows from 1 × 5.6 = 5.6 ns to 2 × 4.1 = 8.2 ns. Pipelining trades latency for clock rate.</p>
+<p>A <em>level</em> is one LUT that a signal passes through in series between two flops. Each level costs one LUT and one net, 0.5 ns with this page's numbers, so counting levels estimates a path's delay. Count the multiply as 6 levels and the add as 3; these are round figures chosen for the lesson, not the depth of a real 16-bit multiplier. Before: one 6 + 3 = 9-level path needs a 5.6 ns period, 179 MHz. After: the worst stage is the 6-level multiply at 4.1 ns, 244 MHz. So throughput rises from 179 to 244 million results a second, while latency in time grows from 1 × 5.6 = 5.6 ns to 2 × 4.1 = 8.2 ns. Pipelining trades latency for clock rate.</p>
 </vx-step>
 <vx-trace id="ptrace" caption="Values during each cycle. Inputs go to 0 after cycle 4">
 <script type="text/plain">
@@ -479,7 +479,7 @@ A plain register in the same place would not do: it has nowhere to put the word 
         y2 <= y1;
     end
 §§
-As written this is the worst cut possible: all nine levels before `y1`, none before `y2`. But `y2` is a plain flop with no reset and no enable, so the tool may pull it back into the arithmetic and land near the 5 and 4 level split.
+As written this is the worst cut possible. The path into `y1` is the same nine LUT levels as in the first walkthrough, 6 for a multiply and 3 for the add, and there is no logic at all between `y1` and `y2`. The stages are 9 and 0. But `y2` is a plain flop with no reset and no enable, so the tool may pull it back into the arithmetic and land near the 5 and 4 level split.
 
 The attribute is Vivado's per-register form, and it means nothing to Yosys. The comparison further down shows what each of your two toolchains does with this code.
 </script>
