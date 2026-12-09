@@ -39,6 +39,15 @@ export function readVisualizations(dir) {
   return [...[...listed.values()].filter(v => folders.includes(v.slug)), ...unlisted];
 }
 
+// Same palette, storage key and Auto/Light/Dark cycle as the learning pages' kit, so a choice made
+// on either carries to the other (they share an origin, hence localStorage).
+const dark = 'color-scheme:dark;--bg:#11151b;--surface:#181d25;--code:#0d1116;--ink:#e2e7ee;--muted:#93a0b1;--line:#2a323d;--accent:#5cc4e6;--deck:#e391d1';
+const themeEarly = `<script>try{var t=JSON.parse(localStorage.getItem('vx-theme'));if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>`;
+const themeButton = `<script>(function(){var T=['auto','light','dark'],r=document.documentElement,b=document.getElementById('theme'),t=r.dataset.theme||'auto';
+function show(){b.textContent='Theme: '+t[0].toUpperCase()+t.slice(1)}
+b.addEventListener('click',function(){t=T[(T.indexOf(t)+1)%3];if(t==='auto')delete r.dataset.theme;else r.dataset.theme=t;try{localStorage.setItem('vx-theme',JSON.stringify(t))}catch(e){}show()});
+show();b.hidden=false})()</script>`;
+
 function indexPage(items) {
   const card = (href, title, blurb, kind) =>
     `<a class="card" href="${esc(href)}"><span class="kind">${esc(kind)}</span><h3>${inline(title)}</h3><p>${inline(blurb)}</p></a>`;
@@ -53,13 +62,17 @@ function indexPage(items) {
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#f3f5f8;--surface:#ffffff;--code:#e9edf2;--ink:#1a2330;--muted:#5a6676;--line:#d5dbe3;--accent:#0a6c8f;--deck:#8b2d76;
+:root{color-scheme:light;--bg:#f3f5f8;--surface:#ffffff;--code:#e9edf2;--ink:#1a2330;--muted:#5a6676;--line:#d5dbe3;--accent:#0a6c8f;--deck:#8b2d76;
 --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace}
-@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#11151b;--surface:#181d25;--code:#0d1116;--ink:#e2e7ee;--muted:#93a0b1;--line:#2a323d;--accent:#5cc4e6;--deck:#e391d1}}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){${dark}}}
+:root[data-theme="dark"]{${dark}}
 *{box-sizing:border-box}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
 main{max-width:1080px;margin:0 auto;padding:40px 20px 64px;display:flex;flex-direction:column;gap:32px}
+.theme{float:right;margin:4px 0 8px 16px;font:inherit;font-size:12.5px;height:26px;padding:0 9px;border-radius:7px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer}
+.theme:hover{border-color:var(--accent);color:var(--accent)}
+.theme:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 h1{font-size:28px;font-weight:600;margin:0 0 6px;text-wrap:balance}
 header p{margin:0;color:var(--muted);max-width:68ch}
 h2{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 12px}
@@ -76,10 +89,12 @@ footer{font-size:13px;color:var(--muted)}
 footer a{color:inherit}
 @media (prefers-reduced-motion:reduce){.card{transition:none}.card:hover{transform:none}}
 </style>
+${themeEarly}
 </head>
 <body>
 <main>
 <header>
+<button type="button" class="theme" id="theme" hidden>Theme: Auto</button>
 <h1>Narrated explanations and learning pages</h1>
 <p>One narrated slide deck and ${items.length} interactive pages on FPGA design. Each opens on its own; use the browser's back button to return here.</p>
 </header>
@@ -97,6 +112,7 @@ ${items.map(v => card(`visualizations/${v.slug}/`, v.title, v.blurb, 'Interactiv
 </section>
 <footer>Source: <a href="https://github.com/sunjc826/elevenlabs-hackathon">github.com/sunjc826/elevenlabs-hackathon</a></footer>
 </main>
+${themeButton}
 </body>
 </html>
 `;

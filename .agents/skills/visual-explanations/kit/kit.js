@@ -47,6 +47,17 @@
     set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* storage may be blocked */ } },
   }
 
+  // ---- scrolling: hover effects pause until the page has been still for a moment ----
+  // Content moving under a still pointer changes what is hovered, and every change restyles and
+  // repaints while the page is trying to scroll. kit.css and symbol linking both check this flag.
+  let scrolling = 0
+  const scrollEnd = new Set()
+  addEventListener('scroll', () => {
+    if (!scrolling) root.classList.add('vx-scrolling')
+    clearTimeout(scrolling)
+    scrolling = setTimeout(() => { scrolling = 0; root.classList.remove('vx-scrolling'); for (const f of scrollEnd) f() }, 120)
+  }, { passive: true, capture: true })
+
   // ---- code rendering ----
   // A token is a span with class "t <kind>"; the kind sets a light and a dark colour (see kit.css).
   // Identifiers outside keywords, comments and strings become .vx-id spans, which symbol linking uses.
@@ -572,7 +583,9 @@
       if (name) for (const el of document.querySelectorAll(`[data-s="${CSS.escape(name)}"]`)) el.classList.add('is-linked')
     }
     const symbolAt = e => { const el = e.target.closest && e.target.closest('.vx-id,.vx-wave-name[data-s]'); return el ? el.dataset.s : null }
-    document.addEventListener('pointerover', e => { hover = symbolAt(e); show() })
+    // While scrolling, only remember what is under the pointer; mark it once the page is still.
+    document.addEventListener('pointerover', e => { hover = symbolAt(e); if (!scrolling) show() })
+    scrollEnd.add(show)
     // Click pins a name (so it works by touch and survives stepping); click elsewhere or Escape releases it.
     document.addEventListener('click', e => {
       const name = symbolAt(e)

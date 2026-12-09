@@ -23,7 +23,7 @@ All components are custom elements defined by `kit/kit.js`. Each reads its conte
 </html>
 ```
 
-The kit adds a theme button (Auto, Light, Dark) to `.vx-header`.
+The kit adds a theme button (Auto, Light, Dark) to `.vx-header`. The published index page (`pages/build.mjs`) has the same button and shares the stored choice.
 
 Plain building blocks: `.vx-prose` (running text at reading width), `.vx-cards` (a grid; an optional `<h2>` then one `<div><h3>…</h3><p>…</p></div>` per card).
 
