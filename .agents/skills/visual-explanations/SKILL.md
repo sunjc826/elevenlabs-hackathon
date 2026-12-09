@@ -17,6 +17,8 @@ Turn a learning question into one HTML page the user can read and operate. The k
 
 `visualizations/` is the user's dump of everything made with the kit: nothing there needs tidying, and page-specific one-off visuals are welcome. Skim it for an earlier page on a nearby subject before starting. To assemble without saving, use `node scripts/assemble.mjs page.src.html page.html`; without Node, paste `kit/kit.css` into a `<style>` and `kit/kit.js` into a `<script>` at the markers. After changing the kit, `node scripts/assemble.mjs --all` rebuilds every saved page.
 
+Assembling also highlights the listings with VS Code's Light+ and Dark+ themes when the `shiki` package can be resolved from the script (`pnpm install` at the repo root provides it). Without it the script says so and the page uses the kit's simpler built-in highlighter.
+
 The assembled page loads only Google Fonts from outside and runs no network requests, so it works as a claude.ai artifact and offline.
 
 ## Writing the content
@@ -26,6 +28,8 @@ The assembled page loads only Google Fonts from outside and runs no network requ
 - Use category colour for one true distinction that runs through the whole subject (clock domain, thread, caller versus callee, old versus new). Give it a legend. Leave uncategorized what belongs to neither.
 - A walkthrough follows one concrete scenario with real values. Each step changes something visible: the focused chunk, the current trace row, or both. Compute the values; do not sketch them.
 - The first step of a walkthrough focuses nothing, so the page opens with everything readable.
+- When a step is about one statement in a longer chunk, focus its lines (`focus="id:2-3"`) rather than splitting the chunk.
+- Head trace columns with the exact names used in the code, so symbol linking ties the column to the listing.
 - Put the two or three rules the notes rely on in cards after the listing, not repeated in each note.
 - Keep the page's `<title>` and `<h1>` a short name for the subject.
 

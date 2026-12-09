@@ -18,7 +18,7 @@
 <vx-step title="Four pushes with the reader idle">
 <p>The module has just left reset with <code>AW = 2</code>. The reader never pops, so the write side's synchronized copy <code>rgray_w2</code> stays <code>000</code> throughout. Step forward one clock edge at a time.</p>
 </vx-step>
-<vx-step title="Edge 1: the pointer advances" focus="wbin-nx commit" row="2">
+<vx-step title="Edge 1: the pointer advances" focus="wbin-nx commit:1" row="2">
 <p><code>winc</code> is high and <code>wfull</code> is low, so <code>wbin_nx</code> is 0 + 1. The edge commits it: <code>wbin</code> becomes 1 and the word lands in slot 0.</p>
 </vx-step>
 <vx-step title="Edge 2: Gray changes one bit" focus="wgray-nx" row="3">
@@ -27,13 +27,13 @@
 <vx-step title="Edge 3: the third word is stored" focus="store" row="4">
 <p>Before this edge <code>wbin</code> is 2, so the word goes to slot 2. The pointer then moves to 3, Gray <code>010</code>.</p>
 </vx-step>
-<vx-step title="Edge 4: full rises" focus="full" row="5">
+<vx-step title="Edge 4: full rises" focus="full:2" row="5">
 <p><code>wgray_nx</code> is the Gray code of 4, <code>110</code>. The read pointer <code>000</code> with its top two bits flipped is also <code>110</code>. They match, so <code>wfull</code> goes high on the same edge that fills the last slot.</p>
 </vx-step>
 <vx-step title="Edge 5: the push is ignored" focus="wbin-nx store" row="6">
 <p><code>winc &amp; ~wfull</code> is now 0. The pointer stays at 4, nothing is written, and <code>wfull</code> stays high until the reader's progress arrives through the synchronizer.</p>
 </vx-step>
-<vx-trace id="fill" caption="Write-side state after each rising edge of `wclk`, with `winc` held high">
+<vx-trace id="fill" clock="wclk" caption="Write-side state after each rising edge of `wclk`, with `winc` held high">
 <script type="text/plain">
 Edge  | wbin | wgray | Words stored | wfull
 reset | 0    | 000   | 0            | 0

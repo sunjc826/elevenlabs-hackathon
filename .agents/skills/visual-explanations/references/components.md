@@ -23,6 +23,8 @@ All components are custom elements defined by `kit/kit.js`. Each reads its conte
 </html>
 ```
 
+The kit adds a theme button (Auto, Light, Dark) to `.vx-header`.
+
 Plain building blocks: `.vx-prose` (running text at reading width), `.vx-cards` (a grid; an optional `<h2>` then one `<div><h3>…</h3><p>…</p></div>` per card).
 
 ## `<vx-code>`: annotated listing
@@ -58,12 +60,33 @@ Attributes:
 
 | Attribute | Meaning |
 |---|---|
-| `lang` | Highlighting: `verilog vhdl c cpp java go rust js ts python bash sql`. Only keywords and comments are styled. One value per code column, space-separated. |
-| `keywords` | Extra space-separated keywords for this listing. |
+| `lang` | Highlighting language, one value per code column, space-separated. See "Highlighting" below. |
+| `keywords` | Extra space-separated words to colour as keywords in this listing. |
 | `columns` | Default `code note`. Any sequence, e.g. `code code note` to compare two versions with a shared note, or `code code`. |
 | `heads` | Column headings separated by `\|`, e.g. `heads="Verilog\|VHDL\|What changes"`. |
 | `start` | First line number (default 1). |
-| `active` | Chunk ids or 1-based chunk numbers to emphasize; the rest dim. Usually set by `<vx-steps>`. |
+| `active` | Chunk ids or 1-based chunk numbers to emphasize; the rest dim. `id:3-5` also marks lines 3 to 5 of that chunk. Usually set by `<vx-steps>`. |
+
+### Highlighting
+
+`assemble.mjs` highlights listings at build time with Shiki: VS Code's own TextMate grammars and its Light+ and Dark+ themes. The page receives finished tokens (a JSON block per listing plus one CSS rule per colour pair), so it stays dependency-free, and switching theme re-colours without re-highlighting. `lang` takes the kit names `verilog vhdl c cpp java go rust js ts python bash sql` (`verilog` uses the SystemVerilog grammar) or any other language id Shiki bundles.
+
+If `shiki` is not installed, or a page is pasted together by hand, the kit falls back to a small highlighter for the twelve kit names: comments, strings, numbers and keywords, in the same colours.
+
+Category is carried by the chunk's stripe and tag, not by token colour.
+
+### Line focus
+
+A focus or `active` entry can narrow to lines inside a chunk, counted from the chunk's first line (not the listing's line numbers, so edits elsewhere do not shift them):
+
+- `ports:2` one line; `ports:2-4` a range; `ports:1,3-4` a list.
+- `ports:2@2` only in the second code column of a `code code …` listing. Without `@`, the lines are marked in every code column.
+
+The chunk still becomes active; its other lines fade and the named ones get a band.
+
+### Symbol linking
+
+Every identifier in a listing (outside keywords, comments and strings) is linked to its other occurrences: in any listing on the page, in `code` spans in notes, steps and prose, and in trace column headings. Pointing at one marks them all, with the whole trace column; a click pins the mark until Escape or a click elsewhere. Nothing to author, but it rewards using the exact signal or variable name as a trace heading and inside backticks.
 
 ## `<vx-steps>`: walkthrough
 
@@ -82,6 +105,8 @@ Shows one `<vx-step>` at a time with previous/next buttons and arrow keys, and d
 - Step content is ordinary HTML, so escape `<` and `&` there.
 - Each change fires a bubbling `vx-step` event with `detail.index` (1-based) and `detail.step`, for page-specific visuals. A custom element can instead implement `vxStep(detail)` and be listed in `for`.
 - One `<vx-steps>` per page: it owns the arrow keys.
+- The panel docks to the top (default), bottom, left or right with the four buttons in its bar; `dock="right"` on the element sets the page's default. The grip on its inner edge resizes it (drag, or arrow keys when focused; double-click resets), and the chevron collapses it to its bar. The reader's choice is remembered in `localStorage`. Side docks fall back to the top at 820px wide or less.
+- The current step is kept in the address as `#step=4`, so a link opens on that step.
 - The bar has a "Show all / Show less" toggle. In the compact state (`is-compact`, the default at 820px wide or less) a trace inside the panel shows only its header and current row, so the pinned panel stays short on a phone.
 
 ## `<vx-trace>`: values over time
@@ -100,6 +125,13 @@ reset | 0    | 000   | 0
 
 The first line is the header; cells are separated by `|`. `row` is the 1-based data row; without it the whole table shows plainly.
 
+Every trace has a Waveform/Table button. The waveform is drawn from the same table: one slot per row, one lane per column after the first. A column holding only `0` and `1` is a level line; any other column is a bus with one box per run of equal values. The current row is banded and later slots are dimmed.
+
+| Attribute | Meaning |
+|---|---|
+| `view` | `wave` opens on the waveform; default `table`. |
+| `clock` | A name, e.g. `clock="wclk"`: adds a clock lane with one period per row, rising at the start of each slot. Use it when each row is the state after one rising edge. |
+
 ## Not in the kit yet
 
-Waveform/timing diagrams, memory or array-slot pictures, bit tables, graphs. Build these inline per page (see "Extending" in SKILL.md) until one recurs.
+Waveforms with sub-cycle timing (setup/hold, glitches), memory or array-slot pictures, bit tables, graphs. Build these inline per page (see "Extending" in SKILL.md) until one recurs.

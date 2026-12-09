@@ -13,16 +13,70 @@
   const paragraphs = lines => lines.join('\n').trim().split(/\n\s*\n/).filter(Boolean)
     .map(p => `<p>${inline(p.replace(/\s*\n\s*/g, ' '))}</p>`).join('')
 
+  const clean = text => text.replace(/^\s*\n/, '').replace(/\s+$/, '')
   const source = el => {
     const holder = el.querySelector(':scope > script[type="text/plain"]')
-    return (holder ? holder.textContent : el.textContent).replace(/^\s*\n/, '').replace(/\s+$/, '')
+    return clean(holder ? holder.textContent : el.textContent)
+  }
+  const IDENT = /[A-Za-z_$][\w$]*/g
+
+  // The § format of a <vx-code> listing: legend entries, then chunks of cells.
+  const parseListing = raw => {
+    const legend = [], chunks = []
+    let cur = null, m
+    for (const line of clean(raw).split('\n')) {
+      if ((m = line.match(/^§legend\s+(\S+)\s+(\S+)\s+(.*)$/))) legend.push({ key: m[1], hue: m[2], label: m[3] })
+      else if (line.trim() === '§§') { if (cur) cur.cells.push([]) }
+      else if ((m = line.match(/^§(?:\s+(.*))?$/))) {
+        const [left, ...tag] = (m[1] || '').split('|')
+        cur = { cat: '', id: '', tag: tag.join('|').trim(), cells: [[]] }
+        for (const word of left.trim().split(/\s+/).filter(Boolean)) {
+          if (word[0] === '#') cur.id = word.slice(1); else if (word !== '-') cur.cat = word
+        }
+        chunks.push(cur)
+      } else if (cur) cur.cells[cur.cells.length - 1].push(line)
+    }
+    return { legend, chunks }
+  }
+  // assemble.mjs loads this file outside a browser to share the parser; stop before the elements.
+  if (typeof customElements === 'undefined') { globalThis.vxKit = { parseListing }; return }
+
+  const root = document.documentElement
+  const store = {
+    get(key) { try { return JSON.parse(localStorage.getItem(key)) } catch { return null } },
+    set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* storage may be blocked */ } },
   }
 
-  // ---- highlighting: keywords and comments only, so colour stays free for categories ----
+  // ---- code rendering ----
+  // A token is a span with class "t <kind>"; the kind sets a light and a dark colour (see kit.css).
+  // Identifiers outside keywords, comments and strings become .vx-id spans, which symbol linking uses.
+  const wrap = (text, cls) => cls ? `<span class="t ${cls}">${esc(text)}</span>` : esc(text)
+  const ident = (word, cls) => `<span class="${cls ? `t ${cls} ` : ''}vx-id" data-s="${esc(word)}">${esc(word)}</span>`
+  const linked = (text, cls, isKw) => {
+    let html = '', last = 0
+    for (const m of text.matchAll(IDENT)) {
+      html += wrap(text.slice(last, m.index), cls) + (isKw(m[0]) ? wrap(m[0], 'k') : ident(m[0], cls))
+      last = m.index + m[0].length
+    }
+    return html + wrap(text.slice(last), cls)
+  }
+  // Tokens made at build time by assemble.mjs: a flat [text, n, text, n, …] per line,
+  // where n = 2 * palette class + (1 if the text must not be symbol-linked).
+  const renderTokens = (line, isKw) => {
+    let html = ''
+    for (let i = 0; i < line.length; i += 2) {
+      const cls = line[i + 1] >> 1 ? 't' + (line[i + 1] >> 1) : ''
+      html += line[i + 1] & 1 ? wrap(line[i], cls) : linked(line[i], cls, isKw)
+    }
+    return html
+  }
+
+  // Fallback highlighter, used when a page was assembled without build-time tokens:
+  // comments, strings, numbers and keywords only.
   const cLike = 'if else for while do return switch case break continue default struct enum static const void int char long short unsigned signed float double sizeof typedef union goto extern inline volatile'
   const jsLike = 'const let var function return if else for while do class extends new this import export from default async await try catch finally throw typeof instanceof null undefined true false switch case break continue yield of in'
   const LANGS = {
-    verilog: { line: ['//'], block: true, kw: 'module endmodule input output inout wire reg logic parameter localparam assign always always_ff always_comb always_latch initial begin end if else case endcase for generate endgenerate posedge negedge or function endfunction task endtask integer genvar typedef enum struct packed' },
+    verilog: { line: ['//'], block: true, sized: true, kw: 'module endmodule input output inout wire reg logic parameter localparam assign always always_ff always_comb always_latch initial begin end if else case endcase for generate endgenerate posedge negedge or function endfunction task endtask integer genvar typedef enum struct packed' },
     vhdl: { line: ['--'], nocase: true, kw: 'entity architecture is of begin end port map generic signal variable constant process if then else elsif case when others for loop in out inout downto to library use component type subtype function procedure return and or not xor rising_edge falling_edge' },
     c: { line: ['//'], block: true, kw: cLike },
     cpp: { line: ['//'], block: true, kw: cLike + ' class namespace template typename public private protected virtual override auto using new delete nullptr constexpr noexcept try catch throw bool true false this operator' },
@@ -46,7 +100,8 @@
     const rx = v => v.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&')
     const comment = [lang.block && '\\/\\*[\\s\\S]*?\\*\\/', ...(lang.line || []).map(l => rx(l) + '.*')].filter(Boolean)
     const string = ['"(?:\\\\.|[^"\\\\\\n])*"', lang.single && "'(?:\\\\.|[^'\\\\\\n])*'"].filter(Boolean)
-    const re = new RegExp(`(${comment.join('|') || '(?!)'})|(${string.join('|')})|([A-Za-z_$][\\w$]*)`, 'g')
+    const number = '\\b\\d[\\w.]*' + (lang.sized ? "(?:'[sS]?[bBoOdDhH][\\w?]+)?|'[sS]?[bBoOdDhH][\\w?]+" : '')
+    const re = new RegExp(`(${comment.join('|') || '(?!)'})|(${string.join('|')})|(${number})|([A-Za-z_$][\\w$]*)`, 'g')
     const t = { re, isKw: w => kw.has(lang.nocase ? w.toLowerCase() : w) }
     tokenizers.set(key, t)
     return t
@@ -57,12 +112,12 @@
     const lines = ['']
     const put = (s, cls) => s.split('\n').forEach((piece, i) => {
       if (i) lines.push('')
-      if (piece) lines[lines.length - 1] += cls ? `<span class="${cls}">${esc(piece)}</span>` : esc(piece)
+      if (piece) lines[lines.length - 1] += cls === 'id' ? ident(piece, '') : wrap(piece, cls)
     })
     let last = 0
     for (const m of text.matchAll(re)) {
       put(text.slice(last, m.index))
-      put(m[0], m[1] ? 'c' : m[3] && isKw(m[3]) ? 'k' : '')
+      put(m[0], m[1] ? 'c' : m[2] ? 's' : m[3] ? 'n' : isKw(m[4]) ? 'k' : 'id')
       last = m.index + m[0].length
     }
     put(text.slice(last))
@@ -83,20 +138,13 @@
       const langs = (this.getAttribute('lang') || '').trim().split(/\s+/)
       const heads = this.hasAttribute('heads') ? this.getAttribute('heads').split('|') : null
       const extra = this.getAttribute('keywords')
-      const legend = [], chunks = []
-      let cur = null, m
-      for (const line of source(this).split('\n')) {
-        if ((m = line.match(/^§legend\s+(\S+)\s+(\S+)\s+(.*)$/))) legend.push({ key: m[1], hue: m[2], label: m[3] })
-        else if (line.trim() === '§§') { if (cur) cur.cells.push([]) }
-        else if ((m = line.match(/^§(?:\s+(.*))?$/))) {
-          const [left, ...tag] = (m[1] || '').split('|')
-          cur = { cat: '', id: '', tag: tag.join('|').trim(), cells: [[]] }
-          for (const word of left.trim().split(/\s+/).filter(Boolean)) {
-            if (word[0] === '#') cur.id = word.slice(1); else if (word !== '-') cur.cat = word
-          }
-          chunks.push(cur)
-        } else if (cur) cur.cells[cur.cells.length - 1].push(line)
-      }
+      const { legend, chunks } = parseListing(source(this))
+      // Build-time tokens, one list of lines per code column (null where the language had no grammar).
+      let tokens = []
+      const holder = this.querySelector(':scope > script[data-vx-tokens]')
+      if (holder) try { tokens = JSON.parse(holder.textContent).cols || [] } catch { /* fall back */ }
+      const extraSet = new Set((extra || '').split(/\s+/).filter(Boolean))
+      const cursors = []
       const hueOf = cat => (legend.find(l => l.key === cat) || { hue: cat }).hue
       const counters = columns.map(() => Number(this.getAttribute('start') || 1))
       const grid = columns.map(c => c === 'code' ? `minmax(0,${columns.length > 2 ? 1.2 : 1.5}fr)` : 'minmax(0,1fr)').join(' ')
@@ -111,9 +159,14 @@
         columns.forEach((kind, i) => {
           const lines = chunk.cells[i] || []
           if (kind === 'code') {
-            const rendered = lines.length ? highlight(lines.join('\n'), langs[Math.min(codeIndex, langs.length - 1)] || '', extra) : []
+            const pre = tokens[codeIndex]
+            const at = cursors[codeIndex] || 0
+            const rendered = !lines.length ? []
+              : pre ? lines.map((_, k) => renderTokens(pre[at + k] || [], w => extraSet.has(w)))
+              : highlight(lines.join('\n'), langs[Math.min(codeIndex, langs.length - 1)] || '', extra)
+            cursors[codeIndex] = at + lines.length
             codeIndex++
-            html += `<div class="vx-cell vx-codecell">${rendered.map(l => `<span class="vx-l" data-n="${counters[i]++}">${l}</span>`).join('')}</div>`
+            html += `<div class="vx-cell vx-codecell" data-col="${codeIndex}">${rendered.map((l, k) => `<span class="vx-l" data-n="${counters[i]++}" data-k="${k + 1}">${l}</span>`).join('')}</div>`
           } else {
             const tag = !tagged && chunk.tag ? `<span class="vx-tag">${inline(chunk.tag)}</span>` : ''
             tagged = true
@@ -126,21 +179,44 @@
       this.applyActive()
     }
 
+    // active="id other:3-5 third:2,4@2": chunk ids or numbers, optionally with lines counted
+    // inside the chunk, optionally limited to the nth code column.
     applyActive() {
-      const wanted = (this.getAttribute('active') || '').trim().split(/\s+/).filter(Boolean)
+      const wanted = (this.getAttribute('active') || '').trim().split(/\s+/).filter(Boolean).map(spec => {
+        const [, key, list, col] = spec.match(/^(.*?)(?::([\d,-]+))?(?:@(\d+))?$/)
+        let lines = null
+        if (list) {
+          lines = new Set()
+          for (const part of list.split(',')) {
+            const [from, to = from] = part.split('-').map(Number)
+            for (let k = from; k <= to; k++) lines.add(k)
+          }
+        }
+        return { key, lines, col }
+      })
       let first = null
       for (const row of this.querySelectorAll('.vx-row[data-n]')) {
-        const on = wanted.includes(row.dataset.n) || (row.dataset.id && wanted.includes(row.dataset.id))
-        row.classList.toggle('is-active', on)
-        if (on && !first) first = row
+        const hits = wanted.filter(w => w.key === row.dataset.n || (row.dataset.id && w.key === row.dataset.id))
+        const byLine = hits.filter(h => h.lines)
+        row.classList.toggle('is-active', hits.length > 0)
+        row.classList.toggle('has-lines', byLine.length > 0)
+        if (byLine.length || row.querySelector('.is-line')) {
+          for (const l of row.querySelectorAll('.vx-l')) {
+            l.classList.toggle('is-line', byLine.some(h => (!h.col || h.col === l.parentNode.dataset.col) && h.lines.has(Number(l.dataset.k))))
+          }
+        }
+        if (hits.length && !first) first = row
       }
       this.classList.toggle('has-active', !!first)
       if (first && this._scroll) {
-        // Keep the focused chunk clear of a pinned <vx-steps> panel; move only when needed.
+        // Keep the focus inside the part of the viewport a docked <vx-steps> panel leaves free; move only when needed.
         const panel = document.querySelector('vx-steps')
-        const top = 12 + (panel && getComputedStyle(panel).position === 'sticky' ? Math.max(0, panel.getBoundingClientRect().bottom) : 0)
-        const r = first.getBoundingClientRect()
-        if (r.top < top || r.bottom > innerHeight - 12) scrollBy({ top: r.top - top, behavior: 'smooth' })
+        const inset = panel && panel.insets ? panel.insets() : { top: 0, bottom: 0 }
+        const top = 12 + inset.top, bottom = innerHeight - 12 - inset.bottom
+        let r = first.getBoundingClientRect(), lead = 0
+        const line = first.querySelector('.is-line')
+        if (line && r.height > bottom - top) { r = line.getBoundingClientRect(); lead = 48 }
+        if (r.top < top || r.bottom > bottom) scrollBy({ top: r.top - top - lead, behavior: 'smooth' })
       }
       this._scroll = false
     }
@@ -154,20 +230,89 @@
   }
 
   // ---- <vx-trace>: a table of values, one row per moment; the current row is marked ----
+  // view="wave" draws the same table as a timing diagram: one lane per column, one slot per row.
+  let traceCount = 0
+  const plain = s => s.replace(/[`*^]/g, '')
   class VxTrace extends HTMLElement {
-    static observedAttributes = ['row']
+    static observedAttributes = ['row', 'view']
     connectedCallback() { if (!this._built) { this._built = true; this.build() } }
-    attributeChangedCallback() { if (this._built) this.applyRow() }
+    attributeChangedCallback(name) { if (this._built) { if (name === 'view') this.applyView(); else this.applyRow() } }
 
     build() {
       const rows = source(this).split('\n').filter(l => l.trim()).map(l => l.split('|').map(c => c.trim()))
       const [head, ...body] = rows
+      this._head = head
+      this._body = body
+      this._syms = []
       const caption = this.getAttribute('caption')
-      this.innerHTML = `${caption ? `<div class="vx-trace-caption">${inline(caption)}</div>` : ''}<div class="vx-trace-wrap"><table>`
+      this.innerHTML = `<div class="vx-trace-top">${caption ? `<div class="vx-trace-caption">${inline(caption)}</div>` : ''}<button type="button" class="vx-trace-view"></button></div>`
+        + '<div class="vx-trace-wrap vx-trace-table"><table>'
         + `<thead><tr>${head.map(h => `<th scope="col">${inline(h)}</th>`).join('')}</tr></thead><tbody>`
         + body.map((r, i) => `<tr>${r.map((c, j) => `<td${i && j && body[i - 1][j] !== c ? ' class="is-changed"' : ''}>${inline(c)}</td>`).join('')}</tr>`).join('')
-        + '</tbody></table></div>'
+        + '</tbody></table></div><div class="vx-trace-wrap vx-trace-wave" hidden></div>'
+      this.querySelector('.vx-trace-view').addEventListener('click', () => {
+        this.setAttribute('view', this.getAttribute('view') === 'wave' ? 'table' : 'wave')
+      })
+      this.applyView()
+    }
+
+    applyView() {
+      const wave = this.getAttribute('view') === 'wave'
+      this.querySelector('.vx-trace-table').hidden = wave
+      this.querySelector('.vx-trace-wave').hidden = !wave
+      const button = this.querySelector('.vx-trace-view')
+      button.textContent = wave ? 'Table' : 'Waveform'
+      button.setAttribute('aria-label', wave ? 'Show as table' : 'Show as waveform')
+      if (wave && !this._wave) this.drawWave()
       this.applyRow()
+    }
+
+    // Columns holding only 0 and 1 become a level line; anything else becomes a bus,
+    // one box per run of equal values, labelled in its first slot. clock="name" adds a clock lane with one period per row.
+    drawWave() {
+      const head = this._head, body = this._body, n = body.length
+      const lanes = head.slice(1).map((h, j) => {
+        const vals = body.map(r => r[j + 1] ?? '')
+        return { name: plain(h), sym: this._syms[j + 1], vals, bit: vals.every(v => v === '0' || v === '1') }
+      })
+      const clock = this.getAttribute('clock')
+      if (clock) lanes.unshift({ name: clock, clock: true, vals: [] })
+      const CH = 7, LH = 28, TOP = 22
+      const longest = Math.max(...body.map(r => plain(r[0] || '').length), ...lanes.filter(l => !l.bit).flatMap(l => l.vals.map(v => plain(v).length)))
+      const cw = Math.min(150, Math.max(46, 18 + CH * longest))
+      const gutter = 16 + CH * Math.max(...lanes.map(l => l.name.length))
+      const W = gutter + cw * n + 2, H = TOP + LH * lanes.length + 4
+      const id = 'vx-wave-' + ++traceCount
+      let grid = '', labels = '', names = '', signals = ''
+      for (let i = 0; i <= n; i++) grid += `M${gutter + i * cw} ${TOP - 4}V${H}`
+      body.forEach((r, i) => { labels += `<text class="vx-wave-t" x="${gutter + (i + .5) * cw}" y="13" text-anchor="middle">${esc(plain(r[0] || ''))}</text>` })
+      lanes.forEach((lane, k) => {
+        const y = TOP + k * LH, hi = y + 5, lo = y + LH - 6, mid = (hi + lo) / 2
+        names += `<text class="vx-wave-name" x="${gutter - 10}" y="${mid + 4}" text-anchor="end"${lane.sym ? ` data-s="${esc(lane.sym)}"` : ''}>${esc(lane.name)}</text>`
+        if (lane.clock) {
+          let d = `M${gutter} ${lo}`
+          for (let i = 0; i < n; i++) d += `V${hi}H${gutter + (i + .5) * cw}V${lo}H${gutter + (i + 1) * cw}`
+          signals += `<path class="vx-wave-clk" d="${d}"/>`
+        } else if (lane.bit) {
+          const level = v => v === '1' ? hi : lo
+          let d = `M${gutter} ${level(lane.vals[0])}`
+          lane.vals.forEach((v, i) => { d += `${i && v !== lane.vals[i - 1] ? `V${level(v)}` : ''}H${gutter + (i + 1) * cw}` })
+          signals += `<path class="vx-wave-bit" d="${d}"/>`
+        } else {
+          for (let s = 0, e; s < n; s = e) {
+            for (e = s + 1; e < n && lane.vals[e] === lane.vals[s]; e++);
+            const x1 = gutter + s * cw, x2 = gutter + e * cw
+            signals += `<path class="vx-wave-bus" d="M${x1} ${mid}L${x1 + 4} ${hi}H${x2 - 4}L${x2} ${mid}L${x2 - 4} ${lo}H${x1 + 4}Z"/>`
+              + `<text x="${x1 + cw / 2}" y="${mid + 4}" text-anchor="middle">${esc(plain(lane.vals[s]))}</text>`
+          }
+        }
+      })
+      // The mask dims everything after the current row without knowing the colour behind it.
+      this.querySelector('.vx-trace-wave').innerHTML = `<svg class="vx-wave" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Waveform of the same values">`
+        + `<mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#fff"/><rect class="vx-wave-future" y="0" height="${H}" width="0" fill="#000" fill-opacity=".7"/></mask>`
+        + `<rect class="vx-wave-now" y="0" height="${H}" width="${cw}" visibility="hidden"/><path class="vx-wave-grid" d="${grid}"/>${names}`
+        + `<g mask="url(#${id})">${labels}${signals}</g></svg>`
+      this._wave = { gutter, cw, W }
     }
 
     applyRow() {
@@ -176,6 +321,15 @@
         tr.classList.toggle('is-current', row === i + 1)
         tr.classList.toggle('is-future', row > 0 && i + 1 > row)
       })
+      if (!this._wave || this.getAttribute('view') !== 'wave') return
+      const { gutter, cw, W } = this._wave
+      const now = this.querySelector('.vx-wave-now'), future = this.querySelector('.vx-wave-future')
+      now.setAttribute('visibility', row ? 'visible' : 'hidden')
+      now.setAttribute('x', gutter + (row - 1) * cw)
+      future.setAttribute('x', row ? gutter + row * cw : W)
+      future.setAttribute('width', row ? Math.max(0, W - gutter - row * cw) : 0)
+      const wrap = this.querySelector('.vx-trace-wave'), x = gutter + (row - 1) * cw
+      if (row && (x - gutter < wrap.scrollLeft || x + cw > wrap.scrollLeft + wrap.clientWidth)) wrap.scrollLeft = x - gutter
     }
 
     vxStep({ step }) {
@@ -185,12 +339,18 @@
   }
 
   // ---- <vx-steps for="id id">: steps through <vx-step> children and drives the named targets ----
+  // The panel docks to any edge, resizes by its grip and collapses to its bar; the choice is remembered.
+  const DOCKS = ['top', 'right', 'bottom', 'left']
+  const narrow = matchMedia('(max-width:820px)')
   class VxSteps extends HTMLElement {
     connectedCallback() {
       if (this._built) return
       this._built = true
       this.steps = [...this.querySelectorAll(':scope > vx-step')]
       this.index = 0
+      const body = document.createElement('div')
+      body.className = 'vx-steps-body'
+      body.append(...this.childNodes)
       const bar = document.createElement('div')
       bar.className = 'vx-steps-bar'
       bar.innerHTML = '<button type="button" data-d="-1" aria-label="Previous step">←</button>'
@@ -198,6 +358,17 @@
         + '<button type="button" data-d="1" aria-label="Next step">→</button>'
         + '<span class="vx-steps-title"></span><span class="vx-steps-hint">← → keys step</span>'
         + '<button type="button" class="vx-steps-toggle" aria-expanded="true"></button>'
+        + `<span class="vx-dock" role="group" aria-label="Panel position">${DOCKS.map(d => `<button type="button" data-dock="${d}" aria-label="Dock ${d}" title="Dock ${d}"><i></i></button>`).join('')}</span>`
+        + '<button type="button" class="vx-steps-fold"><i></i></button>'
+      const grip = document.createElement('div')
+      grip.className = 'vx-steps-grip'
+      grip.tabIndex = 0
+      grip.setAttribute('role', 'separator')
+      grip.setAttribute('aria-label', 'Resize panel')
+      grip.title = 'Drag to resize; double-click to reset'
+      this.append(bar, body, grip)
+      this.bar = bar
+
       // Compact: only the current trace row shows, so the pinned panel stays short on small screens.
       const toggle = bar.querySelector('.vx-steps-toggle')
       const setCompact = on => {
@@ -205,26 +376,115 @@
         toggle.setAttribute('aria-expanded', String(!on))
         toggle.textContent = on ? 'Show all' : 'Show less'
       }
-      setCompact(matchMedia('(max-width:820px)').matches)
+      setCompact(narrow.matches)
+
+      this.prefs = { dock: DOCKS.includes(this.getAttribute('dock')) ? this.getAttribute('dock') : 'top', collapsed: false, ...store.get('vx-steps') }
+      const save = () => { store.set('vx-steps', this.prefs); this.layout() }
       bar.addEventListener('click', e => {
         const b = e.target.closest('button')
+        if (!b) return
         if (b === toggle) setCompact(!this.classList.contains('is-compact'))
-        else if (b) this.go(this.index + Number(b.dataset.d))
+        else if (b.dataset.dock) { this.prefs.dock = b.dataset.dock; save() }
+        else if (b.classList.contains('vx-steps-fold')) { this.prefs.collapsed = !this.prefs.collapsed; save() }
+        else this.go(this.index + Number(b.dataset.d))
       })
-      this.prepend(bar)
-      this.bar = bar
+
+      // Resizing: the grip sits on the panel's inner edge; its distance from the docked edge is the size.
+      const measure = e => {
+        const r = this.getBoundingClientRect()
+        return { top: e.clientY - r.top, bottom: r.bottom - e.clientY, left: e.clientX - r.left, right: r.right - e.clientX }[this.dataset.dock]
+      }
+      const resize = size => {
+        const side = this.side
+        const max = side ? innerWidth * .6 : innerHeight * .85
+        this.prefs[side ? 'w' : 'h'] = Math.round(Math.max(side ? 240 : 90, Math.min(max, size)))
+        this.layout()
+      }
+      grip.addEventListener('pointerdown', e => {
+        e.preventDefault()
+        grip.setPointerCapture(e.pointerId)
+        const move = ev => resize(measure(ev))
+        const up = () => { grip.removeEventListener('pointermove', move); store.set('vx-steps', this.prefs) }
+        grip.addEventListener('pointermove', move)
+        grip.addEventListener('pointerup', up, { once: true })
+        grip.addEventListener('pointercancel', up, { once: true })
+      })
+      grip.addEventListener('dblclick', () => { delete this.prefs[this.side ? 'w' : 'h']; save() })
+      grip.addEventListener('keydown', e => {
+        const grow = { top: 'ArrowDown', bottom: 'ArrowUp', left: 'ArrowRight', right: 'ArrowLeft' }[this.dataset.dock]
+        const shrink = { top: 'ArrowUp', bottom: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' }[this.dataset.dock]
+        if (e.key !== grow && e.key !== shrink) return
+        e.preventDefault()
+        const r = this.getBoundingClientRect()
+        resize((this.side ? r.width : r.height) + (e.key === grow ? 24 : -24))
+        store.set('vx-steps', this.prefs)
+      })
+
       this._key = e => {
         if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return
-        if (e.target.closest && e.target.closest('input,textarea,select,[contenteditable]')) return
+        if (e.target.closest && e.target.closest('input,textarea,select,[contenteditable],.vx-steps-grip')) return
         if (e.key === 'ArrowRight') { e.preventDefault(); this.go(this.index + 1) }
         if (e.key === 'ArrowLeft') { e.preventDefault(); this.go(this.index - 1) }
       }
       document.addEventListener('keydown', this._key)
-      this.go(0, true)
-    }
-    disconnectedCallback() { document.removeEventListener('keydown', this._key) }
+      this._layout = () => this.layout()
+      narrow.addEventListener('change', this._layout)
+      // A fixed panel is out of the flow, so the page reserves room for it: its live size goes to CSS.
+      this._observer = new ResizeObserver(() => this.reserve())
+      this._observer.observe(this)
+      this.layout()
 
-    go(i, initial = false) {
+      // Deep link: #step=4 opens on that step, and stepping keeps the address current.
+      const fromHash = () => { const m = /(?:^#|&)step=(\d+)/.exec(location.hash); return m ? Number(m[1]) - 1 : null }
+      this._hash = () => { const i = fromHash(); if (i !== null && i !== this.index) this.go(i, false, true) }
+      addEventListener('hashchange', this._hash)
+      const start = fromHash()
+      this.go(start || 0, !start, true)
+    }
+
+    disconnectedCallback() {
+      document.removeEventListener('keydown', this._key)
+      narrow.removeEventListener('change', this._layout)
+      removeEventListener('hashchange', this._hash)
+      this._observer.disconnect()
+      delete root.dataset.vxDock
+    }
+
+    get side() { return this.dataset.dock === 'left' || this.dataset.dock === 'right' }
+
+    layout() {
+      const { prefs } = this
+      // Side docks need width; a narrow screen falls back to the top.
+      const dock = narrow.matches && (prefs.dock === 'left' || prefs.dock === 'right') ? 'top' : DOCKS.includes(prefs.dock) ? prefs.dock : 'top'
+      this.dataset.dock = dock
+      root.dataset.vxDock = dock
+      const size = prefs[this.side ? 'w' : 'h']
+      if (size) this.style.setProperty('--vx-size', size + 'px'); else this.style.removeProperty('--vx-size')
+      this.classList.toggle('is-collapsed', !!prefs.collapsed)
+      for (const b of this.bar.querySelectorAll('[data-dock]')) b.setAttribute('aria-pressed', String(b.dataset.dock === dock))
+      const fold = this.bar.querySelector('.vx-steps-fold')
+      fold.setAttribute('aria-expanded', String(!prefs.collapsed))
+      fold.setAttribute('aria-label', prefs.collapsed ? 'Expand panel' : 'Collapse panel')
+      fold.title = prefs.collapsed ? 'Expand panel' : 'Collapse panel'
+      this.querySelector('.vx-steps-grip').setAttribute('aria-orientation', this.side ? 'vertical' : 'horizontal')
+      this.reserve()
+    }
+
+    reserve() {
+      const r = this.getBoundingClientRect()
+      root.style.setProperty('--vx-dock-px', Math.ceil(this.side ? r.width : r.height) + 'px')
+    }
+
+    // How much of the viewport the panel covers at the top and bottom, for scrolling a focus into view.
+    insets() {
+      const r = this.getBoundingClientRect(), dock = this.dataset.dock
+      return {
+        top: dock === 'top' && getComputedStyle(this).position === 'sticky' ? Math.max(0, r.bottom) : 0,
+        bottom: dock === 'bottom' ? Math.max(0, innerHeight - r.top) : 0,
+      }
+    }
+
+    go(i, initial = false, silent = false) {
       if (!this.steps.length) return
       this.index = Math.max(0, Math.min(this.steps.length - 1, i))
       const step = this.steps[this.index]
@@ -233,6 +493,8 @@
       this.bar.querySelector('.vx-steps-title').textContent = step.getAttribute('title') || ''
       this.bar.querySelector('[data-d="-1"]').disabled = this.index === 0
       this.bar.querySelector('[data-d="1"]').disabled = this.index === this.steps.length - 1
+      // replaceState, not location.hash: stepping should not fill the back-button history.
+      if (!silent) try { history.replaceState(null, '', this.index ? `#step=${this.index + 1}` : location.pathname + location.search) } catch { /* sandboxed frame */ }
       const detail = { index: this.index + 1, step, initial }
       for (const id of (this.getAttribute('for') || '').split(/\s+/).filter(Boolean)) {
         const target = document.getElementById(id)
@@ -246,4 +508,80 @@
   customElements.define('vx-code', VxCode)
   customElements.define('vx-trace', VxTrace)
   customElements.define('vx-steps', VxSteps)
+
+  // ---- theme: follows the system until the reader picks light or dark ----
+  {
+    const THEMES = ['auto', 'light', 'dark']
+    let theme = store.get('vx-theme')
+    if (!THEMES.includes(theme)) theme = root.dataset.theme || 'auto'
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'vx-theme'
+    const apply = () => {
+      if (theme === 'auto') delete root.dataset.theme; else root.dataset.theme = theme
+      button.textContent = `Theme: ${theme[0].toUpperCase()}${theme.slice(1)}`
+    }
+    button.addEventListener('click', () => { theme = THEMES[(THEMES.indexOf(theme) + 1) % 3]; store.set('vx-theme', theme); apply() })
+    apply()
+    const host = document.querySelector('.vx-header') || document.querySelector('.vx-page')
+    if (host) host.prepend(button)
+  }
+
+  // ---- symbol linking: point at a name to mark it everywhere - listings, notes, steps, traces ----
+  {
+    const counts = new Map()
+    const bump = name => counts.set(name, (counts.get(name) || 0) + 1)
+    for (const el of document.querySelectorAll('.vx-id')) bump(el.dataset.s)
+    const inCode = new Set(counts.keys())
+    // `code` spans in notes, steps and prose: link the names that also occur in a listing.
+    for (const code of document.querySelectorAll('code')) {
+      if (code.children.length || code.closest('.vx-codecell,pre')) continue
+      const text = code.textContent
+      let html = '', last = 0, any = false
+      for (const m of text.matchAll(IDENT)) {
+        if (!inCode.has(m[0])) continue
+        html += esc(text.slice(last, m.index)) + ident(m[0], '')
+        last = m.index + m[0].length
+        any = true
+        bump(m[0])
+      }
+      if (any) code.innerHTML = html + esc(text.slice(last))
+    }
+    // A trace column headed by a known name: the heading links, and its cells light up with it.
+    for (const trace of document.querySelectorAll('vx-trace')) {
+      trace.querySelectorAll('th').forEach((th, j) => {
+        const name = th.textContent.trim()
+        if (!inCode.has(name)) return
+        if (!th.querySelector('.vx-id')) { th.innerHTML = ident(name, ''); bump(name) }
+        trace._syms[j] = name
+        for (const tr of trace.querySelectorAll('tbody tr')) if (tr.children[j]) tr.children[j].dataset.s = name
+      })
+      if (trace._wave) { trace.drawWave(); trace.applyRow() }
+    }
+    // A name seen once has nothing to link to.
+    for (const el of document.querySelectorAll('.vx-id')) {
+      if (counts.get(el.dataset.s) < 2) { el.classList.remove('vx-id'); el.removeAttribute('data-s') }
+    }
+
+    let hover = null, pinned = null, shown = null
+    const show = () => {
+      const name = hover || pinned
+      if (name === shown) return
+      shown = name
+      for (const el of document.querySelectorAll('.is-linked')) el.classList.remove('is-linked')
+      if (name) for (const el of document.querySelectorAll(`[data-s="${CSS.escape(name)}"]`)) el.classList.add('is-linked')
+    }
+    const symbolAt = e => { const el = e.target.closest && e.target.closest('.vx-id,.vx-wave-name[data-s]'); return el ? el.dataset.s : null }
+    document.addEventListener('pointerover', e => { hover = symbolAt(e); show() })
+    // Click pins a name (so it works by touch and survives stepping); click elsewhere or Escape releases it.
+    document.addEventListener('click', e => {
+      const name = symbolAt(e)
+      if (name) pinned = pinned === name ? null : name
+      else if (!e.target.closest('button,a,.vx-steps-grip')) pinned = null
+      shown = undefined
+      show()
+    })
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') { pinned = null; show() } })
+    document.addEventListener('vx-step', () => { shown = undefined; requestAnimationFrame(show) })
+  }
 })()
