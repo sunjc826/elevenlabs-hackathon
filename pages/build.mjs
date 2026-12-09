@@ -6,6 +6,7 @@
 // Usage: node pages/build.mjs [--base /elevenlabs-hackathon/]
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -19,13 +20,22 @@ const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&
 const inline = s => s.split('`').map((part, i) => (i % 2 ? `<code>${esc(part)}</code>` : esc(part))).join('');
 const unescape = s => s.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
-// Titles and blurbs come from visualizations/README.md, in its order. A folder the README
+// The day a folder first entered the repository, for pages the README gives no date. Needs full
+// history, which a shallow CI checkout lacks, so the README date is the one to rely on.
+function firstCommitDate(dir) {
+  try {
+    const days = execFileSync('git', ['log', '--diff-filter=A', '--format=%as', '--', dir], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().split('\n');
+    return /^\d{4}-\d{2}-\d{2}$/.test(days.at(-1)) ? days.at(-1) : null;
+  } catch { return null; }
+}
+
+// Titles, dates and blurbs come from visualizations/README.md, in its order. A folder the README
 // does not list yet still gets a card, from its own <title> and description.
 export function readVisualizations(dir) {
   const listed = new Map();
   for (const line of fs.readFileSync(path.join(dir, 'README.md'), 'utf8').split('\n')) {
-    const m = line.match(/^- \*\*(.+?)\*\* — \[`([^`/]+)\/`\]\([^)]*\)(?: · \[artifact\]\([^)]*\))? · (.+)$/);
-    if (m) listed.set(m[2], { slug: m[2], title: m[1], blurb: m[3].trim() });
+    const m = line.match(/^- \*\*(.+?)\*\* — (?:(\d{4}-\d{2}-\d{2}) · )?\[`([^`/]+)\/`\]\([^)]*\)(?: · \[artifact\]\([^)]*\))? · (.+)$/);
+    if (m) listed.set(m[3], { slug: m[3], title: m[1], date: m[2] || null, blurb: m[4].trim() });
   }
   const folders = fs.readdirSync(dir, { withFileTypes: true })
     .filter(e => e.isDirectory() && fs.existsSync(path.join(dir, e.name, 'index.html')))
@@ -34,23 +44,66 @@ export function readVisualizations(dir) {
     const html = fs.readFileSync(path.join(dir, slug, 'index.html'), 'utf8');
     const title = (html.match(/<title>([^<]*)<\/title>/) || [, slug])[1];
     const blurb = (html.match(/<meta name="(?:description|claude:search)" content="([^"]*)"/) || [, ''])[1];
-    return { slug, title: unescape(title), blurb: unescape(blurb) };
+    return { slug, title: unescape(title), date: null, blurb: unescape(blurb) };
   });
-  return [...[...listed.values()].filter(v => folders.includes(v.slug)), ...unlisted];
+  return [...[...listed.values()].filter(v => folders.includes(v.slug)), ...unlisted]
+    .map(v => ({ ...v, date: v.date || firstCommitDate(path.join(dir, v.slug)) }));
 }
 
 // Same palette, storage key and Auto/Light/Dark cycle as the learning pages' kit, so a choice made
 // on either carries to the other (they share an origin, hence localStorage).
 const dark = 'color-scheme:dark;--bg:#11151b;--surface:#181d25;--code:#0d1116;--ink:#e2e7ee;--muted:#93a0b1;--line:#2a323d;--accent:#5cc4e6;--deck:#e391d1';
-const themeEarly = `<script>try{var t=JSON.parse(localStorage.getItem('vx-theme'));if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>`;
-const themeButton = `<script>(function(){var T=['auto','light','dark'],r=document.documentElement,b=document.getElementById('theme'),t=r.dataset.theme||'auto';
-function show(){b.textContent='Theme: '+t[0].toUpperCase()+t.slice(1)}
-b.addEventListener('click',function(){t=T[(T.indexOf(t)+1)%3];if(t==='auto')delete r.dataset.theme;else r.dataset.theme=t;try{localStorage.setItem('vx-theme',JSON.stringify(t))}catch(e){}show()});
-show();b.hidden=false})()</script>`;
+// Runs in <head>, before first paint: restore the stored theme and view so neither flashes.
+const early = `<script>(function(){var r=document.documentElement,g=function(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){}};
+var t=g('vx-theme');if(t==='light'||t==='dark')r.dataset.theme=t;
+var v=g('index-view');r.dataset.view=v==='timeline'||v==='list'?v:'cards'})()</script>`;
+const late = `<script>(function(){
+var r=document.documentElement,put=function(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},get=function(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){}};
+var T=['auto','light','dark'],b=document.getElementById('theme'),t=r.dataset.theme||'auto';
+function showTheme(){b.textContent='Theme: '+t[0].toUpperCase()+t.slice(1)}
+b.addEventListener('click',function(){t=T[(T.indexOf(t)+1)%3];if(t==='auto')delete r.dataset.theme;else r.dataset.theme=t;put('vx-theme',t);showTheme()});
+showTheme();
+// View switch: all three views are in the page; the root's data-view picks the one CSS shows.
+var views=document.querySelectorAll('[data-set-view]');
+function showView(){views.forEach(function(x){x.setAttribute('aria-pressed',String(x.dataset.setView===r.dataset.view))})}
+views.forEach(function(x){x.addEventListener('click',function(){r.dataset.view=x.dataset.setView;put('index-view',r.dataset.view);showView()})});
+showView();
+// List sort: rows carry data-name and data-date; undated rows stay last in either direction.
+var body=document.querySelector('.list tbody'),heads=document.querySelectorAll('[data-sort]'),sort=get('index-sort');
+if(!sort||!/^(date|name)$/.test(sort.by)||!/^(asc|desc)$/.test(sort.dir))sort={by:'date',dir:'desc'};
+function applySort(){
+var rows=[].slice.call(body.rows),d=sort.dir==='asc'?1:-1;
+var byName=function(a,c){return a.dataset.name.localeCompare(c.dataset.name,'en',{sensitivity:'base',numeric:true})};
+rows.sort(function(a,c){if(sort.by==='name')return d*byName(a,c);
+var x=a.dataset.date,y=c.dataset.date;if(!x||!y)return x?-1:y?1:byName(a,c);
+return x===y?byName(a,c):d*(x<y?-1:1)});
+rows.forEach(function(x){body.appendChild(x)});
+heads.forEach(function(h){h.closest('th').setAttribute('aria-sort',h.dataset.sort===sort.by?(sort.dir==='asc'?'ascending':'descending'):'none')})}
+heads.forEach(function(h){h.addEventListener('click',function(){
+sort=h.dataset.sort===sort.by?{by:sort.by,dir:sort.dir==='asc'?'desc':'asc'}:{by:h.dataset.sort,dir:h.dataset.sort==='date'?'desc':'asc'};
+put('index-sort',sort);applySort()})});
+applySort();
+document.getElementById('tools').hidden=false})()</script>`;
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const day = iso => { const [y, m, d] = iso.split('-').map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };
+const when = iso => (iso ? `<time datetime="${iso}">${day(iso)}</time>` : '<span class="undated">Undated</span>');
+
+// The deck is the one entry that is not a folder under visualizations/, so it is described here.
+const DECK = { href: 'deck/', title: 'Opening-burst packet loss', date: '2026-11-10', deck: true, kind: 'Slides with narration',
+  blurb: 'A fictional production incident review with per-step narration, evidence and a three-minute recovery. About four minutes, with audio.' };
 
 function indexPage(items) {
-  const card = (href, title, blurb, kind) =>
-    `<a class="card" href="${esc(href)}"><span class="kind">${esc(kind)}</span><h3>${inline(title)}</h3><p>${inline(blurb)}</p></a>`;
+  const pages = items.map(v => ({ href: `visualizations/${v.slug}/`, title: v.title, date: v.date, kind: 'Interactive page', blurb: v.blurb }));
+  const all = [DECK, ...pages];
+  const card = (e, dated) =>
+    `<a class="card${e.deck ? ' is-deck' : ''}" href="${esc(e.href)}"><span class="kind">${esc(e.kind)}${dated ? ` · ${when(e.date)}` : ''}</span><h3>${inline(e.title)}</h3><p>${inline(e.blurb)}</p></a>`;
+  // Timeline: one stop per day, newest first, anything undated at the end.
+  const days = [...new Set(all.map(e => e.date || ''))].sort((a, b) => (!a || !b ? (a ? -1 : 1) : a < b ? 1 : -1));
+  const stop = d => `<li><h2>${when(d || null)}</h2><div class="grid">\n${all.filter(e => (e.date || '') === d).map(e => card(e)).join('\n')}\n</div></li>`;
+  const row = e => `<tr class="${e.deck ? 'is-deck' : ''}" data-name="${esc(e.title.replace(/`/g, ''))}" data-date="${e.date || ''}">`
+    + `<td><a href="${esc(e.href)}">${inline(e.title)}</a><p>${inline(e.blurb)}</p></td><td class="kind">${esc(e.kind)}</td><td class="date">${when(e.date)}</td></tr>`;
+  const sorter = (by, label) => `<button type="button" data-sort="${by}">${label}</button>`;
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -70,9 +123,15 @@ function indexPage(items) {
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
 main{max-width:1080px;margin:0 auto;padding:40px 20px 64px;display:flex;flex-direction:column;gap:32px}
-.theme{float:right;margin:4px 0 8px 16px;font:inherit;font-size:12.5px;height:26px;padding:0 9px;border-radius:7px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer}
-.theme:hover{border-color:var(--accent);color:var(--accent)}
-.theme:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tools{float:right;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin:4px 0 8px 16px}
+.seg{display:inline-flex}
+.seg button{border-radius:0;margin-left:-1px}
+.seg button:first-child{border-radius:7px 0 0 7px;margin-left:0}
+.seg button:last-child{border-radius:0 7px 7px 0}
+.seg button[aria-pressed="true"]{color:var(--accent);border-color:var(--accent);background:var(--code);position:relative}
+.tools button{font:inherit;font-size:12.5px;height:26px;padding:0 9px;border-radius:7px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer}
+.tools button:hover{border-color:var(--accent);color:var(--accent)}
+.tools button:focus-visible{outline:2px solid var(--accent);outline-offset:2px;position:relative}
 h1{font-size:28px;font-weight:600;margin:0 0 6px;text-wrap:balance}
 header p{margin:0;color:var(--muted);max-width:68ch}
 h2{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 12px}
@@ -83,36 +142,86 @@ h2{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;
 .card h3{font-size:16px;font-weight:600;margin:0}
 .card p{margin:0;font-size:14px;color:var(--muted)}
 .kind{font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--cat,var(--accent))}
-.deck .card{--cat:var(--deck)}
+.is-deck{--cat:var(--deck)}
+.kind time,.kind .undated{color:var(--muted);font-weight:500}
+/* Views: every view is in the page; the root's data-view (cards when unset) shows one. */
+.view{display:none}
+:root:not([data-view]) .view-cards,:root[data-view="cards"] .view-cards,:root[data-view="timeline"] .view-timeline,:root[data-view="list"] .view-list{display:flex;flex-direction:column;gap:32px}
+/* Timeline: a rail down the left with a dot per day */
+.timeline{list-style:none;margin:0;padding:0 0 0 22px;border-left:2px solid var(--line);display:flex;flex-direction:column;gap:28px}
+.timeline li{position:relative}
+.timeline li::before{content:"";position:absolute;left:-29px;top:3px;width:8px;height:8px;border-radius:50%;background:var(--bg);border:2px solid var(--accent)}
+.timeline h2{color:var(--ink)}
+/* List: a sortable table */
+.list-wrap{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface)}
+.list{width:100%;border-collapse:collapse}
+.list th{text-align:left;padding:0;border-bottom:1px solid var(--line);font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.list th>span,.list th button{display:block;padding:9px 14px}
+.list th button{font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;background:none;border:0;width:100%;text-align:left;cursor:pointer}
+.list th button:hover{color:var(--accent)}
+.list th button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.list th button::after{content:"";display:inline-block;margin-left:6px;border:4px solid transparent;vertical-align:middle}
+.list th[aria-sort="ascending"] button::after{border-bottom-color:currentColor;transform:translateY(-3px)}
+.list th[aria-sort="descending"] button::after{border-top-color:currentColor;transform:translateY(2px)}
+.list th[aria-sort]:not([aria-sort="none"]) button{color:var(--accent)}
+.list td{padding:11px 14px;border-top:1px solid var(--line);vertical-align:top}
+.list tbody tr:first-child td{border-top:0}
+.list td:first-child{border-left:4px solid var(--cat,var(--accent))}
+.list td a{font-weight:600;font-size:15px;color:inherit;text-decoration:none}
+.list td a:hover{color:var(--accent);text-decoration:underline}
+.list td a:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+.list td p{margin:2px 0 0;font-size:13.5px;color:var(--muted);max-width:76ch}
+.list td.kind,.list td.date{white-space:nowrap;font-size:13px;letter-spacing:0;text-transform:none;font-weight:400;color:var(--muted);font-variant-numeric:tabular-nums}
+@media (max-width:640px){.tools{float:none;justify-content:flex-start;margin:0 0 14px}.list th:nth-child(2),.list td.kind{display:none}}
 code{font-family:var(--mono);font-size:.87em;background:var(--code);padding:1px 5px;border-radius:4px;color:var(--ink)}
 footer{font-size:13px;color:var(--muted)}
 footer a{color:inherit}
 @media (prefers-reduced-motion:reduce){.card{transition:none}.card:hover{transform:none}}
 </style>
-${themeEarly}
+${early}
 </head>
 <body>
 <main>
 <header>
-<button type="button" class="theme" id="theme" hidden>Theme: Auto</button>
+<div class="tools" id="tools" hidden>
+<span class="seg" role="group" aria-label="View"><button type="button" data-set-view="cards">Cards</button><button type="button" data-set-view="timeline">Timeline</button><button type="button" data-set-view="list">List</button></span>
+<button type="button" id="theme">Theme: Auto</button>
+</div>
 <h1>Narrated explanations and learning pages</h1>
 <p>One narrated slide deck and ${items.length} interactive pages on FPGA design. Each opens on its own; use the browser's back button to return here.</p>
 </header>
-<section class="deck">
+<div class="view view-cards">
+<section>
 <h2>Narrated deck</h2>
 <div class="grid">
-${card('deck/', 'Opening-burst packet loss', 'A fictional production incident review with per-step narration, evidence and a three-minute recovery. About four minutes, with audio.', 'Slides with narration')}
+${card(DECK)}
 </div>
 </section>
 <section>
 <h2>FPGA learning pages</h2>
 <div class="grid">
-${items.map(v => card(`visualizations/${v.slug}/`, v.title, v.blurb, 'Interactive page')).join('\n')}
+${pages.map(e => card(e)).join('\n')}
 </div>
 </section>
+</div>
+<div class="view view-timeline">
+<ol class="timeline">
+${days.map(stop).join('\n')}
+</ol>
+</div>
+<div class="view view-list">
+<div class="list-wrap">
+<table class="list">
+<thead><tr><th aria-sort="none">${sorter('name', 'Name')}</th><th><span>Kind</span></th><th aria-sort="descending">${sorter('date', 'Date')}</th></tr></thead>
+<tbody>
+${[...all].sort((a, b) => (b.date || '').localeCompare(a.date || '')).map(row).join('\n')}
+</tbody>
+</table>
+</div>
+</div>
 <footer>Source: <a href="https://github.com/sunjc826/elevenlabs-hackathon">github.com/sunjc826/elevenlabs-hackathon</a></footer>
 </main>
-${themeButton}
+${late}
 </body>
 </html>
 `;

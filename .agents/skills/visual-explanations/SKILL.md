@@ -13,7 +13,7 @@ Turn a learning question into one HTML page the user can read and operate. The k
 2. Write a source page: ordinary HTML using the kit's elements, with the two markers `<!--kit:head-->` (inside `<head>`) and `<!--kit:script-->` (last thing in `<body>`). Start from [examples/async-fifo.src.html](examples/async-fifo.src.html).
 3. Save and assemble it: `node scripts/assemble.mjs --save <slug> page.src.html`. This keeps the source and the assembled `index.html` in the repo's `visualizations/<slug>/`, whichever folder the session runs in, and prints the output path. Write the draft source in a scratch location; the script copies it. Reusing a slug overwrites that page, so pick a new one unless you are revising.
 4. Look at the result once if a browser is available, then deliver it. Where an artifact publishing tool exists, publish the assembled `index.html` as an artifact; otherwise hand over the file.
-5. Add one line to `visualizations/README.md`: the title, the slug folder, the artifact link if there is one, and the question it answers. Do not commit unless asked.
+5. Add one line to `visualizations/README.md`: the title, today's date (`YYYY-MM-DD`), the slug folder, the artifact link if there is one, and the question it answers. Do not commit unless asked.
 
 `visualizations/` is the user's dump of everything made with the kit: nothing there needs tidying, and page-specific one-off visuals are welcome. Skim it for an earlier page on a nearby subject before starting. To assemble without saving, use `node scripts/assemble.mjs page.src.html page.html`; without Node, paste `kit/kit.css` into a `<style>` and `kit/kit.js` into a `<script>` at the markers. After changing the kit, `node scripts/assemble.mjs --all` rebuilds every saved page.
 
