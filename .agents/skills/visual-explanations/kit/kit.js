@@ -584,7 +584,8 @@
     }
     const symbolAt = e => { const el = e.target.closest && e.target.closest('.vx-id,.vx-wave-name[data-s]'); return el ? el.dataset.s : null }
     // While scrolling, only remember what is under the pointer; mark it once the page is still.
-    document.addEventListener('pointerover', e => { hover = symbolAt(e); if (!scrolling) show() })
+    // Touch has no hover: a finger landing on a name to scroll would link it and leave it linked. Taps pin instead.
+    document.addEventListener('pointerover', e => { if (e.pointerType === 'touch') return; hover = symbolAt(e); if (!scrolling) show() })
     scrollEnd.add(show)
     // Click pins a name (so it works by touch and survives stepping); click elsewhere or Escape releases it.
     document.addEventListener('click', e => {
