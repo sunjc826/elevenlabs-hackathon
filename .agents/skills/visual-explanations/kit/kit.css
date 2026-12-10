@@ -169,8 +169,20 @@ vx-step p:last-child{margin:0}
 vx-trace table{border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
 .vx-trace-top{display:flex;align-items:flex-end;gap:12px;margin-bottom:4px}
 .vx-trace-caption{font-size:12.5px;color:var(--muted)}
-.vx-trace-view{margin-left:auto;flex:none;font:inherit;font-size:12px;height:22px;padding:0 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--muted);cursor:pointer}
-.vx-trace-view:hover{border-color:var(--accent);color:var(--accent)}
+.vx-trace-modes{margin-left:auto;flex:none;display:flex}
+.vx-trace-view{font:inherit;font-size:12px;height:22px;padding:0 8px;border:1px solid var(--line);background:var(--bg);color:var(--muted);cursor:pointer}
+.vx-trace-view+.vx-trace-view{margin-left:-1px}
+.vx-trace-view:first-child{border-radius:6px 0 0 6px}
+.vx-trace-view:last-child{border-radius:0 6px 6px 0}
+.vx-trace-view:hover,.vx-trace-view[aria-pressed="true"]{position:relative;border-color:var(--accent);color:var(--accent)}
+.vx-trace-view[aria-pressed="true"]{font-weight:600}
+/* Side by side while there is room; the waveform drops below the table when there is not. */
+.vx-trace-views{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px 28px}
+.vx-trace-views>.vx-trace-wrap{min-width:0;max-width:100%}
+vx-trace[data-view="both"] .vx-trace-wave{flex:1 1 300px}
+vx-trace tbody tr,.vx-wave{cursor:pointer;-webkit-tap-highlight-color:transparent}
+vx-trace tr.is-hot td{background:var(--hover)}
+vx-trace tr.is-picked td{background:var(--hover);box-shadow:inset 0 1px var(--accent),inset 0 -1px var(--accent)}
 vx-trace th,vx-trace td{padding:3px 14px 3px 0;text-align:left;white-space:nowrap}
 vx-trace th{font-size:11.5px;font-weight:600;letter-spacing:.05em;color:var(--muted);border-bottom:1px solid var(--line)}
 vx-trace td{font-family:var(--mono);transition:opacity .15s}
@@ -190,3 +202,5 @@ vx-trace tr.is-current td.is-changed{color:var(--accent)}
 .vx-wave-clk{stroke:var(--muted)}
 .vx-wave-bus{fill:var(--code);stroke:var(--ink);stroke-width:1.2;stroke-linejoin:round}
 .vx-wave-now{fill:var(--accent);opacity:.14}
+.vx-wave-hot{fill:var(--ink);opacity:.07}
+.vx-wave-pick{fill:none;stroke:var(--accent);stroke-width:1.5}

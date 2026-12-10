@@ -1,0 +1,1466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vivado and Yosys on the command line</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one grid row per idea; the source on the left reads as one unbroken listing, its explanation sits beside it. Stripe colour = category. */
+:root{color-scheme:light;--bg:#f3f5f8;--surface:#ffffff;--code:#e9edf2;--ink:#1a2330;--muted:#5a6676;--line:#d5dbe3;--hover:#dfe6ee;--accent:#0a6c8f;
+--vx-teal:#0a6c8f;--vx-magenta:#8b2d76;--vx-amber:#8a5a00;--vx-green:#2d6e3e;--vx-blue:#2f55b5;--vx-red:#a8323a;--vx-violet:#6541a8;
+--sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#11151b;--surface:#181d25;--code:#0d1116;--ink:#e2e7ee;--muted:#93a0b1;--line:#2a323d;--hover:#1c232d;--accent:#5cc4e6;
+--vx-teal:#5cc4e6;--vx-magenta:#e391d1;--vx-amber:#e6b450;--vx-green:#7fcf8f;--vx-blue:#8eabf5;--vx-red:#f08a8f;--vx-violet:#b79cf0}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#11151b;--surface:#181d25;--code:#0d1116;--ink:#e2e7ee;--muted:#93a0b1;--line:#2a323d;--hover:#1c232d;--accent:#5cc4e6;
+--vx-teal:#5cc4e6;--vx-magenta:#e391d1;--vx-amber:#e6b450;--vx-green:#7fcf8f;--vx-blue:#8eabf5;--vx-red:#f08a8f;--vx-violet:#b79cf0}
+
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
+code,pre,kbd{font-family:var(--mono)}
+a{color:inherit}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* Page chrome */
+.vx-page{max-width:1320px;margin:0 auto;padding:28px 20px 56px;display:flex;flex-direction:column;gap:22px}
+.vx-header{position:relative}
+.vx-theme{float:right;margin:2px 0 8px 16px;font:inherit;font-size:12.5px;height:26px;padding:0 9px;border-radius:7px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer}
+.vx-theme:hover{border-color:var(--accent);color:var(--accent)}
+.vx-theme:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.vx-header h1{font-size:26px;font-weight:600;margin:0 0 6px;text-wrap:balance}
+.vx-header p{margin:0;color:var(--muted);max-width:68ch}
+.vx-page h2{font-size:17px;font-weight:600;margin:0;text-wrap:balance}
+.vx-page :not(pre)>code{font-size:.87em;background:var(--code);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.vx-prose{max-width:68ch}
+.vx-prose p{margin:0 0 10px}
+
+/* Cards: short standalone rules or takeaways */
+.vx-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.vx-cards>h2{grid-column:1/-1}
+.vx-cards>div{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;font-size:14px}
+.vx-cards h3{font-size:14.5px;font-weight:600;margin:0 0 4px}
+.vx-cards p{margin:0;color:var(--muted)}
+.vx-cards p+p{margin-top:6px}
+.vx-cards code{color:var(--ink)}
+
+/* vx-code: annotated listing */
+vx-code,vx-trace,vx-step{display:block}
+vx-code{container-type:inline-size}
+vx-code>script,vx-trace>script{display:none}
+.vx-legend{display:flex;flex-wrap:wrap;gap:8px 20px;margin:0 0 12px;font-size:13.5px;color:var(--muted)}
+.vx-legend span{display:inline-flex;align-items:center;gap:8px}
+.vx-legend i{width:4px;height:16px;border-radius:2px;background:var(--cat,var(--line))}
+.vx-listing{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface)}
+.vx-row{display:grid;grid-template-columns:var(--vx-cols);border-left:4px solid var(--cat,var(--line));transition:opacity .15s}
+.vx-row+.vx-row .vx-note{border-top:1px solid var(--line)}
+/* Hover styles wait while the page scrolls (kit.js sets .vx-scrolling): rows sliding under a still pointer would
+   otherwise change :hover again and again, each change repainting the page mid-scroll. */
+.vx-row.is-active .vx-cell{background:var(--hover)}
+/* Only where the pointer can really hover: on a touch screen :hover sticks to the last row tapped or scrolled from. */
+@media (hover:hover){:root:not(.vx-scrolling) .vx-row:hover .vx-cell{background:var(--hover)}}
+.has-active .vx-row:not(.is-active):not(.vx-heads){opacity:.42}
+.vx-cell{min-width:0}
+.vx-codecell{background:var(--code);font-family:var(--mono);font-size:12.5px;line-height:1.7;padding:6px 14px 6px 0}
+.vx-codecell+.vx-codecell{border-left:1px solid var(--line)}
+.vx-l{display:block;position:relative;white-space:pre-wrap;overflow-wrap:anywhere;padding-left:3.4em;min-height:1.7em}
+.vx-l::before{content:attr(data-n);position:absolute;left:0;width:2.5em;text-align:right;color:var(--muted);opacity:.7;font-variant-numeric:tabular-nums}
+/* Tokens: each kind carries a light (--l) and a dark (--d) colour; light-dark() picks by the active color-scheme.
+   Build-time kinds (.t1, .t2, …) come from VS Code Light+ / Dark+ and are added per page by assemble.mjs;
+   the four below are the same themes' colours for the fallback highlighter. */
+.vx-l .t{color:light-dark(var(--l),var(--d))}
+.vx-l .k{--l:#0000ff;--d:#569cd6}
+.vx-l .c{--l:#008000;--d:#6a9955}
+.vx-l .s{--l:#a31515;--d:#ce9178}
+.vx-l .n{--l:#098658;--d:#b5cea8}
+/* Line focus inside an active chunk */
+.vx-row.has-lines .vx-l:not(.is-line){opacity:.5}
+.vx-l.is-line{background:color-mix(in srgb,var(--accent) 16%,transparent);box-shadow:inset 3px 0 0 var(--accent)}
+/* Symbol linking */
+.vx-id{cursor:pointer;border-radius:3px}
+.is-linked{background:color-mix(in srgb,var(--accent) 24%,transparent);box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 50%,transparent)}
+vx-trace td.is-linked{box-shadow:none}
+.vx-wave-name.is-linked{fill:var(--accent);font-weight:600}
+.vx-note{padding:8px 16px 10px;font-size:14px}
+.vx-note p{margin:0 0 6px}
+.vx-note p:last-child{margin:0}
+.vx-row.is-active .vx-note code{background:var(--surface)}
+@media (hover:hover){:root:not(.vx-scrolling) .vx-row:hover .vx-note code{background:var(--surface)}}
+.vx-tag{display:block;font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--cat,var(--muted));margin-bottom:4px}
+.vx-heads{border-bottom:1px solid var(--line)}
+.vx-heads .vx-cell{padding:7px 16px;font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--surface)!important}
+/* By the listing's own width, not the viewport's: a side-docked panel narrows it too. */
+@container (max-width:780px){
+  .vx-row{grid-template-columns:minmax(0,1fr)}
+  .vx-row+.vx-row .vx-note{border-top:0}
+  .vx-note{border-bottom:1px solid var(--line)}
+  .vx-codecell+.vx-codecell{border-left:0;border-top:1px solid var(--line)}
+  .vx-heads{display:none}
+}
+
+/* vx-steps: walkthrough controller. A bar, a scrolling body and a resize grip; docks to any edge. */
+vx-steps{display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:10px;z-index:2;box-shadow:0 6px 18px -12px rgb(0 0 0 / .45);overflow:hidden}
+vx-steps[data-dock="top"]{position:sticky;top:8px;max-height:var(--vx-size,46vh)}
+vx-steps[data-dock="bottom"]{position:fixed;bottom:8px;left:max(20px,(100vw - 1280px)/2);right:max(20px,(100vw - 1280px)/2);max-height:var(--vx-size,40vh);box-shadow:0 -6px 18px -12px rgb(0 0 0 / .45)}
+vx-steps[data-dock="left"],vx-steps[data-dock="right"]{position:fixed;top:8px;bottom:8px;width:var(--vx-size,380px)}
+vx-steps[data-dock="left"]{left:8px}
+vx-steps[data-dock="right"]{right:8px}
+/* A fixed panel leaves the flow, so the page makes room for its measured size. */
+html[data-vx-dock="bottom"] body{padding-bottom:calc(var(--vx-dock-px,0px) + 12px)}
+html[data-vx-dock="left"] body{padding-left:calc(var(--vx-dock-px,0px) + 8px)}
+html[data-vx-dock="right"] body{padding-right:calc(var(--vx-dock-px,0px) + 8px)}
+.vx-steps-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;flex:none}
+.vx-steps-body{display:flex;flex-direction:column;gap:10px;padding:0 16px 16px;overflow:auto;min-height:0}
+.vx-steps-bar button{font:inherit;font-size:14px;line-height:1;min-width:34px;height:30px;padding:0 10px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.vx-steps-bar button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.vx-steps-bar button:disabled{opacity:.4;cursor:default}
+.vx-steps-bar button:focus-visible,vx-steps:focus-visible,.vx-steps-grip:focus-visible,.vx-trace-view:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.vx-count{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:3.6em;text-align:center}
+.vx-steps-title{font-weight:600;font-size:15px}
+.vx-steps-hint{margin-left:auto;font-size:12.5px;color:var(--muted)}
+.vx-steps-bar .vx-steps-toggle{font-size:12.5px;height:26px;min-width:0;padding:0 8px;color:var(--muted)}
+/* Dock buttons: a small frame with the docked edge filled in */
+.vx-dock{display:inline-flex;gap:3px}
+.vx-steps-bar .vx-dock button,.vx-steps-bar .vx-steps-fold{min-width:0;width:26px;height:26px;padding:0;display:inline-grid;place-items:center;color:var(--muted)}
+.vx-dock i{display:block;width:14px;height:11px;border:1.5px solid currentColor;border-radius:2px}
+.vx-dock [data-dock="top"] i{border-top-width:4px}
+.vx-dock [data-dock="right"] i{border-right-width:5px}
+.vx-dock [data-dock="bottom"] i{border-bottom-width:4px}
+.vx-dock [data-dock="left"] i{border-left-width:5px}
+.vx-steps-bar .vx-dock button[aria-pressed="true"]{color:var(--accent);border-color:var(--accent)}
+/* Collapse: a chevron that points at the docked edge, and away from it when collapsed */
+.vx-steps-fold i{display:block;width:7px;height:7px;border:solid currentColor;border-width:1.5px 0 0 1.5px;transform:translateY(2px) rotate(45deg)}
+vx-steps[data-dock="bottom"] .vx-steps-fold i{transform:translateY(-2px) rotate(225deg)}
+vx-steps[data-dock="left"] .vx-steps-fold i{transform:translateX(2px) rotate(-45deg)}
+vx-steps[data-dock="right"] .vx-steps-fold i{transform:translateX(-2px) rotate(135deg)}
+vx-steps.is-collapsed .vx-steps-fold i{rotate:180deg}
+vx-steps.is-collapsed .vx-steps-body,vx-steps.is-collapsed .vx-steps-grip,vx-steps.is-collapsed .vx-steps-toggle{display:none}
+/* Collapsed at a side: a narrow column holding only the step buttons */
+vx-steps.is-collapsed:is([data-dock="left"],[data-dock="right"]){width:auto;bottom:auto}
+vx-steps.is-collapsed:is([data-dock="left"],[data-dock="right"]) .vx-steps-bar{flex-direction:column;padding:10px 8px;gap:8px}
+vx-steps.is-collapsed:is([data-dock="left"],[data-dock="right"]) :is(.vx-steps-title,.vx-steps-hint,.vx-dock){display:none}
+vx-steps.is-collapsed:is([data-dock="left"],[data-dock="right"]) .vx-count{min-width:0}
+vx-steps:is([data-dock="left"],[data-dock="right"]) .vx-steps-hint{display:none}
+vx-steps:is([data-dock="left"],[data-dock="right"]) .vx-steps-toggle{margin-left:auto}
+/* Grip on the inner edge */
+.vx-steps-grip{position:absolute;touch-action:none;z-index:1}
+.vx-steps-grip::after{content:"";position:absolute;inset:0;margin:auto;border-radius:2px;background:var(--line);transition:background .15s}
+.vx-steps-grip:hover::after,.vx-steps-grip:active::after{background:var(--accent)}
+vx-steps:is([data-dock="top"],[data-dock="bottom"]) .vx-steps-grip{left:0;right:0;height:10px;cursor:ns-resize}
+vx-steps:is([data-dock="top"],[data-dock="bottom"]) .vx-steps-grip::after{width:44px;height:3px}
+vx-steps[data-dock="top"] .vx-steps-grip{bottom:0}
+vx-steps[data-dock="bottom"] .vx-steps-grip{top:0}
+vx-steps[data-dock="bottom"] .vx-steps-bar{padding-top:14px}
+vx-steps:is([data-dock="left"],[data-dock="right"]) .vx-steps-grip{top:0;bottom:0;width:10px;cursor:ew-resize}
+vx-steps:is([data-dock="left"],[data-dock="right"]) .vx-steps-grip::after{width:3px;height:44px}
+vx-steps[data-dock="left"] .vx-steps-grip{right:0}
+vx-steps[data-dock="right"] .vx-steps-grip{left:0}
+vx-steps.is-compact .vx-trace-caption,vx-steps.is-compact vx-trace tbody tr:not(.is-current),vx-steps.is-compact vx-trace:not(:has(tr.is-current)){display:none}
+@media (max-width:820px){
+  vx-steps[data-dock="top"]{top:0;border-radius:0 0 10px 10px;margin:0 -20px;max-height:var(--vx-size,40vh)}
+  vx-steps[data-dock="bottom"]{left:0;right:0;bottom:0;border-radius:10px 10px 0 0}
+  .vx-steps-bar{gap:8px;padding:8px 12px}
+  .vx-steps-body{padding:0 12px 14px;gap:6px}
+  .vx-steps-hint,.vx-steps-bar .vx-dock :is([data-dock="left"],[data-dock="right"]){display:none}
+  .vx-steps-bar .vx-steps-toggle{margin-left:auto}
+  .vx-steps-title{order:5;flex-basis:100%;font-size:14px}
+  vx-steps.is-compact vx-step{font-size:13.5px;line-height:1.4}
+}
+vx-step{font-size:14.5px;max-width:78ch}
+vx-step[hidden]{display:none}
+vx-step p{margin:0 0 6px}
+vx-step p:last-child{margin:0}
+
+/* vx-trace: values over steps */
+.vx-trace-wrap{overflow-x:auto}
+vx-trace table{border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.vx-trace-top{display:flex;align-items:flex-end;gap:12px;margin-bottom:4px}
+.vx-trace-caption{font-size:12.5px;color:var(--muted)}
+.vx-trace-modes{margin-left:auto;flex:none;display:flex}
+.vx-trace-view{font:inherit;font-size:12px;height:22px;padding:0 8px;border:1px solid var(--line);background:var(--bg);color:var(--muted);cursor:pointer}
+.vx-trace-view+.vx-trace-view{margin-left:-1px}
+.vx-trace-view:first-child{border-radius:6px 0 0 6px}
+.vx-trace-view:last-child{border-radius:0 6px 6px 0}
+.vx-trace-view:hover,.vx-trace-view[aria-pressed="true"]{position:relative;border-color:var(--accent);color:var(--accent)}
+.vx-trace-view[aria-pressed="true"]{font-weight:600}
+/* Side by side while there is room; the waveform drops below the table when there is not. */
+.vx-trace-views{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px 28px}
+.vx-trace-views>.vx-trace-wrap{min-width:0;max-width:100%}
+vx-trace[data-view="both"] .vx-trace-wave{flex:1 1 300px}
+vx-trace tbody tr,.vx-wave{cursor:pointer;-webkit-tap-highlight-color:transparent}
+vx-trace tr.is-hot td{background:var(--hover)}
+vx-trace tr.is-picked td{background:var(--hover);box-shadow:inset 0 1px var(--accent),inset 0 -1px var(--accent)}
+vx-trace th,vx-trace td{padding:3px 14px 3px 0;text-align:left;white-space:nowrap}
+vx-trace th{font-size:11.5px;font-weight:600;letter-spacing:.05em;color:var(--muted);border-bottom:1px solid var(--line)}
+vx-trace td{font-family:var(--mono);transition:opacity .15s}
+vx-trace td:first-child{font-family:var(--sans);color:var(--muted)}
+vx-trace tr.is-future td{opacity:.28}
+vx-trace tr.is-current td{color:var(--ink);font-weight:500}
+vx-trace tr.is-current td:first-child::before{content:"▸ ";color:var(--accent)}
+vx-trace tr.is-current td.is-changed{color:var(--accent)}
+/* Waveform view of a trace */
+.vx-wave{display:block}
+.vx-wave text{font:11.5px var(--mono);fill:var(--ink)}
+.vx-wave .vx-wave-t{font-family:var(--sans);fill:var(--muted)}
+.vx-wave .vx-wave-name{fill:var(--muted)}
+.vx-wave .vx-wave-name[data-s]{cursor:pointer}
+.vx-wave-grid{stroke:var(--line);stroke-dasharray:2 3;fill:none}
+.vx-wave-bit,.vx-wave-clk{fill:none;stroke:var(--ink);stroke-width:1.5;stroke-linejoin:round}
+.vx-wave-clk{stroke:var(--muted)}
+.vx-wave-bus{fill:var(--code);stroke:var(--ink);stroke-width:1.2;stroke-linejoin:round}
+.vx-wave-now{fill:var(--accent);opacity:.14}
+.vx-wave-hot{fill:var(--ink);opacity:.07}
+.vx-wave-pick{fill:none;stroke:var(--accent);stroke-width:1.5}
+/* VS Code Light+ / Dark+ token colours used on this page */
+.vx-l .t1{--l:#008000;--d:#6a9955;}
+.vx-l .t2{--l:#0000ff;--d:#569cd6;}
+.vx-l .t3{--l:#ee0000;--d:#d7ba7d;}
+.vx-l .t4{--l:#098658;--d:#b5cea8;}
+.vx-l .t5{--l:#795e26;--d:#dcdcaa;}
+.vx-l .t6{--l:#a31515;--d:#ce9178;}
+.vx-l .t7{--l:#af00db;--d:#c586c0;}
+.vx-l .t8{--l:#267f99;--d:#4ec9b0;}
+.vx-l .t9{--l:#001080;--d:#9cdcfe;}
+</style>
+<style>
+.unit{display:flex;flex-direction:column;gap:22px}
+.flows{display:grid;gap:14px}
+.flow{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.flow h3{font-size:14.5px;font-weight:600;margin:0}
+.flow p{margin:0;font-size:13.5px;color:var(--muted);max-width:86ch}
+.rowwrap{overflow-x:auto;padding-bottom:4px}
+.row{display:flex;align-items:center;gap:6px;min-width:max-content;font:12.5px var(--mono)}
+.row .f{border:1px dashed var(--line);border-radius:5px;padding:5px 8px;color:var(--muted);background:var(--bg);white-space:nowrap}
+.row .p{border:1.5px solid var(--vx-teal);color:var(--vx-teal);border-radius:6px;padding:5px 9px;font-weight:600;white-space:nowrap}
+.row .ar{color:var(--muted)}
+.row .mem{border:1.5px solid var(--vx-violet);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.row .mem>small{font:600 11px var(--sans);letter-spacing:.05em;text-transform:uppercase;color:var(--vx-violet)}
+.row .mem>div{display:flex;align-items:center;gap:6px}
+.row .mem .p{border-color:var(--vx-violet);color:var(--vx-violet)}
+.row .stack{display:flex;flex-direction:column;gap:4px}
+.row .on{background:var(--accent);border-color:var(--accent);color:var(--surface)!important}
+.row .f.on{border-style:solid}
+.cmp{border-collapse:collapse;font-size:14px;width:100%;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.cmp th,.cmp td{border-bottom:1px solid var(--line);padding:9px 12px;text-align:left;vertical-align:top}
+.cmp tr:last-child td{border-bottom:0}
+.cmp th{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.cmp td:first-child{white-space:nowrap;color:var(--muted)}
+.cmpwrap{overflow-x:auto}
+</style>
+</head>
+<body>
+<main class="vx-page">
+
+<header class="vx-header">
+<h1>Vivado and Yosys on the command line</h1>
+<p>The same small design, the skid buffer in a demo wrapper, taken from Verilog to a programmed board twice: with Vivado's Tcl shell for an Artix-7, and with Yosys, nextpnr and IceStorm for the iCEBreaker. The steps correspond almost one for one. What differs is where the design lives between steps, how much each tool lets you see, and how much it will do for you. Step through the panel to walk both flows together.</p>
+</header>
+
+<section class="vx-prose">
+<h2>Two shapes of flow</h2>
+<p>Three terms used throughout. <strong>Synthesis</strong> turns Verilog into a <strong>netlist</strong>: a list of the device's own cells (lookup tables, flops) and the nets connecting them. <strong>Place and route</strong> chooses a physical location for every cell and a physical wire for every net. A <strong>bitstream</strong> is the file of configuration bits that makes the device become that circuit.</p>
+</section>
+
+<div class="flows" id="flows">
+<div class="flow">
+<h3>Vivado: one program, the design held in memory</h3>
+<div class="rowwrap"><div class="row">
+  <div class="stack"><span class="f" data-s="3">top.v  skid.v</span><span class="f" data-s="3">top.xdc</span></div><span class="ar">→</span>
+  <div class="mem"><small>one vivado process</small><div>
+    <span class="p" data-s="3">read_*</span><span class="ar">→</span><span class="p" data-s="4">synth_design</span><span class="ar">→</span><span class="p" data-s="5">opt_design</span><span class="ar">→</span><span class="p" data-s="6">place_design</span><span class="ar">→</span><span class="p" data-s="6">phys_opt_design</span><span class="ar">→</span><span class="p" data-s="6">route_design</span><span class="ar">→</span><span class="p" data-s="8">write_bitstream</span>
+  </div></div><span class="ar">→</span>
+  <div class="stack"><span class="f" data-s="8 9">top.bit</span><span class="f" data-s="7">*.rpt</span><span class="f" data-s="4 6">*.dcp (if asked)</span></div>
+</div></div>
+<p>Each step is a Tcl command that transforms the design in the program's memory. Nothing reaches the disk unless a command writes it. Stop after any step and the design is there to be questioned.</p>
+</div>
+<div class="flow">
+<h3>Open flow: separate programs, joined by files</h3>
+<div class="rowwrap"><div class="row">
+  <span class="f" data-s="3 4">top.v  skid.v</span><span class="ar">→</span><span class="p" data-s="4 5">yosys</span><span class="ar">→</span><span class="f" data-s="4 6">top.json</span><span class="ar">→</span>
+  <div class="stack"><span class="p" data-s="6">nextpnr-ice40</span><span class="f" data-s="3 6">icebreaker.pcf</span></div><span class="ar">→</span><span class="f" data-s="6 7 8">top.asc</span><span class="ar">→</span>
+  <div class="stack"><span class="p" data-s="8">icepack</span><span class="p" data-s="7">icetime</span></div><span class="ar">→</span><span class="f" data-s="8 9">top.bin</span><span class="ar">→</span><span class="p" data-s="9">iceprog</span>
+</div></div>
+<p>Each step is a program that reads a file and writes the next one. The file between two programs is the whole interface, and every one of them can be opened and read. A Makefile usually supplies the order.</p>
+</div>
+</div>
+
+<section class="vx-prose">
+<h2>Project mode, and why this page avoids it</h2>
+<p>Vivado has two ways of working. In <strong>project mode</strong>, the one the graphical interface uses, "Vivado automatically manages your design flow and data": it keeps a project file, a directory of runs, and decides what needs rebuilding. In <strong>non-project mode</strong> "you manage sources and the design process yourself"; it "discards the in-memory design after each session and writes data to disk only when you instruct it to." Both are scriptable. Non-project mode is the closer match to the open flow because the script is the whole build: every step is a line you can read, and there is no hidden state between runs. Project mode from a script looks different (<code>create_project</code>, <code>launch_runs synth_1</code>, <code>wait_on_run synth_1</code>, <code>launch_runs impl_1 -to_step write_bitstream</code>) and trades that visibility for bookkeeping.</p>
+</section>
+
+<div class="unit">
+<vx-steps for="flow where">
+<vx-step title="One design, two build scripts">
+<p>Left, a Vivado Tcl script for the Arty A7's Artix-7. Right, the shell commands for the iCEBreaker's iCE40UP5K. The table tracks where the design is after each stage; the diagram above lights up the step in each flow.</p>
+</vx-step>
+<vx-step title="Starting the tool" focus="start" row="1">
+<p>Vivado is started once and handed a script; <code>-mode tcl</code> instead of <code>-mode batch</code> gives an interactive prompt, <code>Vivado%</code>, where the same commands can be typed one at a time. The open flow has nothing to start: each command on the right is its own program.</p>
+</vx-step>
+<vx-step title="Reading the sources" focus="read" row="1">
+<p>Vivado reads the Verilog and the constraints into memory as two separate commands, before anything else. Yosys takes the Verilog files as arguments of the same command that synthesises them. Pin and clock constraints are not given to Yosys at all; they wait for place and route.</p>
+</vx-step>
+<vx-step title="Synthesis" focus="synth" row="2">
+<p><code>synth_design</code> and <code>synth_ice40</code> do the same job and both need to know the top module. Vivado also needs the exact part, because its netlist uses that device's cells. Afterwards Vivado's netlist is in memory (saved here to a checkpoint as well); the open flow's is a JSON file.</p>
+</vx-step>
+<vx-step title="Logic optimisation" focus="opt" row="2">
+<p>Vivado has a separate optimisation step between synthesis and placement. The open flow has no such program: Yosys's own <code>opt</code> passes run inside <code>synth_ice40</code>, and nextpnr does not restructure logic.</p>
+</vx-step>
+<vx-step title="Place and route" focus="pnr" row="3">
+<p>Three Vivado commands against one nextpnr run. <code>phys_opt_design</code>, the step that duplicates registers and retimes after placement, has no counterpart on the right, which is the retiming lesson's finding again. nextpnr is where the open flow finally learns the device, the package and the pin constraints.</p>
+</vx-step>
+<vx-step title="Reports" focus="rpt" row="3">
+<p>In non-project mode Vivado writes no report unless asked: "generate all reports manually using a Tcl command". nextpnr prints utilisation and timing to its log as it runs, so the open flow already has them; <code>icetime</code> is an optional second opinion from an independent timing model.</p>
+</vx-step>
+<vx-step title="The bitstream" focus="bit" row="4">
+<p>Vivado writes the bitstream from the routed design in memory. In the open flow the routed design is already on disk as readable text, <code>top.asc</code>, and <code>icepack</code> only converts it to the binary the device loads.</p>
+</vx-step>
+<vx-step title="Programming the board" focus="prog" row="5">
+<p>Vivado talks to the board through its hardware manager: a server process, a cable ("target") and a device on the cable, each opened in turn. <code>iceprog</code> writes the file to the iCEBreaker's flash chip over USB in one command, and the FPGA loads it from there.</p>
+</vx-step>
+<vx-trace id="where" caption="Where the design is after each stage">
+<script type="text/plain">
+After             | Vivado                         | Open flow
+sources read      | in memory                      | top.v, skid.v on disk
+synthesis         | in memory, out/post_synth.dcp  | top.json
+place and route   | in memory, out/post_route.dcp  | top.asc
+bitstream         | out/top.bit                    | top.bin
+programming       | in the FPGA                    | in the board's flash
+</script>
+</vx-trace>
+</vx-steps>
+
+<vx-code id="flow" lang="tcl bash" columns="code code note" heads="Vivado: build.tcl|Open flow: shell or Makefile|What corresponds">
+<script type="text/plain">
+§ #start | Start
+# run with:
+#   vivado -mode batch -source build.tcl
+# or interactively:
+#   vivado -mode tcl
+file mkdir out
+§§
+# nothing to start; each line below
+# is a separate program
+§§
+In batch mode Vivado "exits automatically after running the specified script". It leaves `vivado.log`, everything printed, and `vivado.jou`, "a journal of just the Tcl commands", in the directory it was started from.
+
+Yosys has the same two styles: `yosys -s script.ys` or `-p 'commands'` to run and exit, and plain `yosys` for a shell with the prompt `yosys>`.
+§ #read | Sources
+read_verilog { top.v skid.v }
+read_xdc top.xdc
+§§
+# (the Verilog is named on the yosys
+#  line; the constraints on the
+#  nextpnr line)
+§§
+Vivado wants everything declared first, constraints included, because synthesis itself uses the clock constraints.
+
+Yosys synthesis for iCE40 takes no timing or pin constraints; nothing in `synth_ice40` reads any.
+§ #synth | Synthesis
+synth_design -top top \
+    -part xc7a35ticsg324-1L
+write_checkpoint -force out/post_synth
+§§
+yosys -ql top.log \
+    -p 'synth_ice40 -top top -json top.json' \
+    top.v skid.v
+§§
+`-q` keeps Yosys quiet on the terminal and `-l` sends the full log to a file. `-p` gives the commands to run; `synth_ice40` is one command that runs a whole script of passes, shown further down.
+
+A Vivado checkpoint (`.dcp`) is a snapshot of the in-memory design. It is optional here; its use is that `open_checkpoint out/post_synth.dcp` in a later session resumes from this point without resynthesising.
+§ #opt | Optimise
+opt_design
+§§
+# (no separate step)
+§§
+Removes logic that drives nothing, propagates constants and merges equivalent cells across the whole netlist. Yosys does this kind of work inside synthesis.
+§ #pnr | Place and route
+place_design
+phys_opt_design
+route_design
+write_checkpoint -force out/post_route
+§§
+nextpnr-ice40 --up5k --package sg48 \
+    --json top.json \
+    --pcf icebreaker.pcf \
+    --asc top.asc
+§§
+`--up5k` and `--package sg48` are the iCEBreaker's device and package, the counterpart of Vivado's `-part`. `--pcf` is the constraints file and `--asc` the output.
+
+Vivado's three commands can each take a `-directive` naming a strategy to try harder in some direction. nextpnr's main knob is `--seed`: a different number gives a different placement, sometimes a better one.
+§ #rpt | Reports
+report_timing_summary \
+    -file out/timing.rpt
+report_utilization \
+    -file out/util.rpt
+report_drc -file out/drc.rpt
+§§
+# already in nextpnr's output; add
+#   --log pnr.log --report pnr.json
+# to keep them. A second opinion:
+icetime -d up5k -P sg48 \
+    -p icebreaker.pcf -c 12 -m \
+    -t -r top.rpt top.asc
+§§
+The timing summary is where slack, WNS and TNS from the timing lesson appear. Utilisation says how much of the device is used.
+
+`report_drc` runs design rule checks, physical and electrical rules such as conflicting I/O standards. The open flow has no separate equivalent; nextpnr stops with an error on what it cannot build.
+
+`icetime -c 12` checks against 12 MHz; `-m` makes its estimate conservative.
+§ #bit | Bitstream
+write_bitstream -force out/top.bit
+§§
+icepack top.asc top.bin
+§§
+`write_bitstream` "must be run on an Implemented Design", that is, after `route_design`.
+
+`top.asc` is a text file of configuration bits arranged by tile. `iceunpack` converts a `.bin` back to it, and `icebox_vlog` turns one into a Verilog file "that implements an equivalent circuit". Xilinx bitstreams have no such vendor tools.
+§ #prog | Program
+open_hw_manager
+connect_hw_server
+open_hw_target
+current_hw_device \
+    [lindex [get_hw_devices] 0]
+set_property PROGRAM.FILE \
+    {out/top.bit} [current_hw_device]
+program_hw_devices [current_hw_device]
+§§
+iceprog top.bin
+§§
+The Vivado sequence follows AMD's programming guide: open the manager, connect to the cable server, open the cable, pick the first device on it, tell it which file, program.
+
+`iceprog` by default will "write file contents to flash, then verify". `iceprog -S` loads the FPGA's configuration memory directly instead, where the board supports it.
+</script>
+<script type="application/json" data-vx-tokens>{"cols":[[["# run with:",3],["#   vivado -mode batch -source build.tcl",3],["# or interactively:",3],["#   vivado -mode tcl",3],["file",5," mkdir out",0],["read_verilog { top.v skid.v }",0],["read_xdc top.xdc",0],["synth_design -top top ",0,"\\",6],["    -part xc7a35ticsg3",0,"24",9,"-",1,"1L",0],["write_checkpoint -force out/post_synth",0],["opt_design",0],["place_design",0],["phys_opt_design",0],["route_design",0],["write_checkpoint -force out/post_route",0],["report_timing_summary ",0,"\\",6],["    -file out/timing.rpt",0],["report_utilization ",0,"\\",6],["    -file out/util.rpt",0],["report_drc -file out/drc.rpt",0],["write_bitstream -force out/top.bit",0],["open_hw_manager",0],["connect_hw_server",0],["open_hw_target",0],["current_hw_device ",0,"\\",6],["    [",0,"lindex",5," [get_hw_devices] ",0,"0",9,"]",0],["set_property PROGRAM.FILE ",0,"\\",6],["    {out/top.bit} [current_hw_device]",0],["program_hw_devices [current_hw_device]",0]],[["# nothing to start; each line below",3],["# is a separate program",3],["# (the Verilog is named on the yosys",3],["#  line; the constraints on the",3],["#  nextpnr line)",3],["yosys",10," ",0,"-ql",5," ",0,"top.log",13," ",0,"\\",6],["    ",0,"-p",5," ",0,"'synth_ice40 -top top -json top.json'",13," ",0,"\\",6],["    ",0,"top.v",13," ",0,"skid.v",13],["# (no separate step)",3],["nextpnr-ice40",10," ",0,"--up5k",5," ",0,"--package",5," ",0,"sg48",13," ",0,"\\",6],["    ",0,"--json",5," ",0,"top.json",13," ",0,"\\",6],["    ",0,"--pcf",5," ",0,"icebreaker.pcf",13," ",0,"\\",6],["    ",0,"--asc",5," ",0,"top.asc",13],["# already in nextpnr's output; add",3],["#   --log pnr.log --report pnr.json",3],["# to keep them. A second opinion:",3],["icetime",10," ",0,"-d",5," ",0,"up5k",13," ",0,"-P",5," ",0,"sg48",13," ",0,"\\",6],["    ",0,"-p",5," ",0,"icebreaker.pcf",13," ",0,"-c",5," ",0,"12",9," ",0,"-m",5," ",0,"\\",6],["    ",0,"-t",5," ",0,"-r",5," ",0,"top.rpt",13," ",0,"top.asc",13],["icepack",10," ",0,"top.asc",13," ",0,"top.bin",13],["iceprog",10," ",0,"top.bin",13]]]}</script>
+</vx-code>
+</div>
+
+<section class="vx-prose">
+<h2>The design and its constraints</h2>
+<p>The wrapper gives the skid buffer something to do on a board: a slow source of counting bytes, a button as the downstream <code>ready</code>, and two LEDs. Its reset is the power-on counter from the reset lesson.</p>
+</section>
+
+<vx-code id="top" lang="verilog">
+<script type="text/plain">
+§ | Ports
+module top (
+    input  wire clk,
+    input  wire btn,            // 1: downstream is ready
+    output wire led_r, led_g
+);
+§§
+Four pins. The names are this design's own; the constraint files below tie them to each board.
+
+On the iCEBreaker the button and both LEDs are active low (the board file calls them `BTN_N`, `LEDR_N`, `LEDG_N`), so a build for that board would invert these three.
+§ | Reset and a slow tick
+    reg  [3:0]  por = 4'd0;
+    wire        rst = ~por[3];
+    always @(posedge clk) if (rst) por <= por + 4'd1;
+
+    reg  [23:0] div = 24'd0;
+    always @(posedge clk) div <= div + 24'd1;
+    wire        tick = (div == 24'd0);
+§§
+`rst` is high for the first eight clock edges after configuration. Both flows honour the `= 0` initial values, as the reset lesson showed.
+
+`tick` is high for one cycle in every 2^24^: a little over once a second at 12 MHz.
+§ | A sender that follows the rules
+    reg        s_valid = 1'b0;
+    reg  [7:0] word    = 8'd0;
+    wire       s_ready, m_valid;
+    wire [7:0] m_data;
+    always @(posedge clk)
+        if (s_valid & s_ready) begin
+            s_valid <= 1'b0;
+            word    <= word + 8'd1;
+        end else if (tick) s_valid <= 1'b1;
+§§
+Offers the next byte on each tick and holds it until the skid buffer takes it, as the handshake lesson requires.
+§ | The skid buffer
+    skid #(.W(8)) u_skid (
+        .clk(clk), .rst(rst),
+        .s_valid(s_valid), .s_data(word), .s_ready(s_ready),
+        .m_valid(m_valid), .m_data(m_data), .m_ready(btn)
+    );
+    assign led_r = m_valid;
+    assign led_g = m_data[0];
+endmodule
+§§
+The instance is named `u_skid`. That name is how both tools will refer to what is inside it: `u_skid/s_ready` in Vivado, `u_skid.s_ready` in Yosys once the hierarchy is flattened.
+</script>
+<script type="application/json" data-vx-tokens>{"cols":[[["module",15," ",0,"top",16," (",0],["    ",0,"input",17,"  ",0,"wire",5," ",0,"clk",18,",",0],["    ",0,"input",17,"  ",0,"wire",5," ",0,"btn",18,",            ",0,"// 1: downstream is ready",3],["    ",0,"output",17," ",0,"wire",5," ",0,"led_r",18,", ",0,"led_g",18],[")",0,";",1],["    reg",5,"  ",0,"[",1,"3",9,":",1,"0",9,"]",1,"  ",0,"por",18," ",0,"=",1," ",0,"4'd0",9,";",0],["    wire",5,"        ",0,"rst",18," ",0,"=",1," ",0,"~",1,"por",18,"[",1,"3",9,"]",1,";",0],["    ",0,"always",15," ",0,"@",1,"(",0,"posedge",5," ",0,"clk",18,") ",0,"if",15," (",0,"rst",18,") ",0,"por",18," ",0,"\u003c=",1," ",0,"por",18," ",0,"+",1," ",0,"4'd1",9,";",0],[],["    reg",5,"  ",0,"[",1,"23",9,":",1,"0",9,"]",1," ",0,"div",18," ",0,"=",1," ",0,"24'd0",9,";",0],["    ",0,"always",15," ",0,"@",1,"(",0,"posedge",5," ",0,"clk",18,") ",0,"div",18," ",0,"\u003c=",1," ",0,"div",18," ",0,"+",1," ",0,"24'd1",9,";",0],["    wire",5,"        ",0,"tick",18," ",0,"=",1," (",0,"div",18," ",0,"==",1," ",0,"24'd0",9,");",0],["    reg",5,"        ",0,"s_valid",18," ",0,"=",1," ",0,"1'b0",9,";",0],["    reg",5,"  ",0,"[",1,"7",9,":",1,"0",9,"]",1," ",0,"word",18,"    ",0,"=",1," ",0,"8'd0",9,";",0],["    wire",5,"       ",0,"s_ready",18,", ",0,"m_valid",18,";",0],["    wire",5," ",0,"[",1,"7",9,":",1,"0",9,"]",1," ",0,"m_data",18,";",0],["    ",0,"always",15," ",0,"@",1,"(",0,"posedge",5," ",0,"clk",18,")",0],["        ",0,"if",15," (",0,"s_valid",18," ",0,"&",1," ",0,"s_ready",18,") ",0,"begin",15],["            ",0,"s_valid",18," ",0,"\u003c=",1," ",0,"1'b0",9,";",0],["            ",0,"word",18,"    ",0,"\u003c=",1," ",0,"word",18," ",0,"+",1," ",0,"8'd1",9,";",0],["        ",0,"end",15," ",0,"else",15," ",0,"if",15," (",0,"tick",18,") ",0,"s_valid",18," ",0,"\u003c=",1," ",0,"1'b1",9,";",0],["    ",0,"skid",16," ",0,"#(",1,".",0,"W",10,"(",0,"8",9,")",0,")",1," ",0,"u_skid",18," (",0],["        .",0,"clk",10,"(",0,"clk",18,"), .",0,"rst",10,"(",0,"rst",18,"),",0],["        .",0,"s_valid",10,"(",0,"s_valid",18,"), .",0,"s_data",10,"(",0,"word",18,"), .",0,"s_ready",10,"(",0,"s_ready",18,"),",0],["        .",0,"m_valid",10,"(",0,"m_valid",18,"), .",0,"m_data",10,"(",0,"m_data",18,"), .",0,"m_ready",10,"(",0,"btn",18,")",0],["    )",0,";",1],["    ",0,"assign",15," ",0,"led_r",18," ",0,"=",1," ",0,"m_valid",18,";",0],["    ",0,"assign",15," ",0,"led_g",18," ",0,"=",1," ",0,"m_data",18,"[",1,"0",9,"]",1,";",0],["endmodule",15]]]}</script>
+</vx-code>
+
+<vx-code id="cons" lang="tcl bash" columns="code code note" heads="top.xdc (Arty A7)|icebreaker.pcf|What corresponds">
+<script type="text/plain">
+§ | Clock pin and period
+set_property -dict { PACKAGE_PIN E3 \
+    IOSTANDARD LVCMOS33 } [get_ports clk]
+create_clock -name sys_clk \
+    -period 10.00 [get_ports clk]
+§§
+set_io clk 35
+set_frequency clk 12
+§§
+One line places the port on a package pin, one declares the clock. The Arty's oscillator is 100 MHz on pin E3; the iCEBreaker's is 12 MHz on pin 35.
+
+XDC is Tcl: `get_ports` is the same query command you can type at the prompt. A PCF file has two commands in total, `set_io` and `set_frequency`.
+§ | The other pins
+set_property -dict { PACKAGE_PIN D9 \
+    IOSTANDARD LVCMOS33 } [get_ports btn]
+set_property -dict { PACKAGE_PIN H5 \
+    IOSTANDARD LVCMOS33 } [get_ports led_r]
+set_property -dict { PACKAGE_PIN J5 \
+    IOSTANDARD LVCMOS33 } [get_ports led_g]
+§§
+set_io btn   10
+set_io led_r 11
+set_io led_g 37
+§§
+Vivado also needs each pin's electrical standard, here 3.3 V CMOS. On the iCE40 that is fixed by the voltage supplied to the pin's bank, so the file has nothing to say.
+
+The pin numbers are from each board's published constraint file: Digilent's `Arty-A7-35-Master.xdc` and the iCEBreaker examples' `icebreaker.pcf`.
+</script>
+<script type="application/json" data-vx-tokens>{"cols":[[["set_property -dict { PACKAGE_PIN E3 ",0,"\\",6],["    IOSTANDARD LVCMOS3",0,"3",9," } [get_ports clk]",0],["create_clock -name sys_clk ",0,"\\",6],["    -period ",0,"10.00",9," [get_ports clk]",0],["set_property -dict { PACKAGE_PIN D9 ",0,"\\",6],["    IOSTANDARD LVCMOS3",0,"3",9," } [get_ports btn]",0],["set_property -dict { PACKAGE_PIN H5 ",0,"\\",6],["    IOSTANDARD LVCMOS3",0,"3",9," } [get_ports led_r]",0],["set_property -dict { PACKAGE_PIN J5 ",0,"\\",6],["    IOSTANDARD LVCMOS3",0,"3",9," } [get_ports led_g]",0]],[["set_io",10," ",0,"clk",13," ",0,"35",9],["set_frequency",10," ",0,"clk",13," ",0,"12",9],["set_io",10," ",0,"btn",13,"   ",0,"10",9],["set_io",10," ",0,"led_r",13," ",0,"11",9],["set_io",10," ",0,"led_g",13," ",0,"37",9]]]}</script>
+</vx-code>
+
+<section class="vx-prose">
+<h2>Asking the tool about the design</h2>
+<p>Both tools have an interactive shell in which the design can be queried between steps. This is the quickest way to make "net", "load" and "fan-out" concrete: load the synthesised design and ask what one net drives. The net here is the skid buffer's <code>s_ready</code>, which the skid buffer lesson said goes to the enable of every flop in <code>skid_data</code> and to the output multiplexer.</p>
+</section>
+
+<vx-code id="ask" lang="tcl bash" columns="code code note" heads="Vivado Tcl shell|Yosys shell|What it shows">
+<script type="text/plain">
+§ | Get to a synthesised design
+vivado -mode tcl
+Vivado% open_checkpoint out/post_synth.dcp
+§§
+yosys top.v skid.v
+yosys> synth_ice40 -top top
+§§
+Vivado reopens the snapshot. Yosys has no checkpoint to open, so the usual way in is to rerun synthesis, which takes about a second for a design this size. (`read_json top.json` also loads the saved netlist.)
+§ | Count the cells by type
+Vivado% report_utilization
+Vivado% llength [get_cells -hier \
+            -filter {REF_NAME == FDRE}]
+§§
+yosys> stat
+yosys> select -count t:SB_DFFE
+§§
+`get_cells -hier` returns every cell at every level of hierarchy; `-filter` keeps those whose type (`REF_NAME`) is the flop `FDRE`; `llength` is plain Tcl for "how many".
+
+In Yosys `t:` selects cells by type and `select -count` prints how many are selected.
+§ | The loads of one net
+Vivado% get_pins -leaf \
+    -of_objects [get_nets u_skid/s_ready] \
+    -filter {DIRECTION == IN}
+Vivado% get_property FLAT_PIN_COUNT \
+    [get_nets u_skid/s_ready]
+§§
+yosys> select -list w:u_skid.s_ready %co
+§§
+Vivado: the input pins of primitive cells on the net, which are its loads. One line per pin, such as `u_skid/skid_data_reg[0]/CE`. `FLAT_PIN_COUNT` is the net's total pin count, loads plus driver; AMD's analysis guide names it as the property "to check fanout directly".
+
+Yosys: `w:` selects the wire by name and `%co` extends the selection to the cells that take it as an input. The list shows the wire and each load cell.
+§ | The widest nets in the design
+Vivado% report_high_fanout_nets \
+    -max_nets 5 -timing
+§§
+yosys> ltp
+§§
+Vivado has a report for exactly this; `-timing` adds the worst slack through each net.
+
+Yosys has no fan-out report as such. `ltp` prints the "longest topological path", the chain with the most cells between flops, counted in cells because Yosys knows no delays. It is a rough stand-in for a critical path before place and route.
+§ | Look at the netlist
+Vivado% write_verilog -force \
+    -mode funcsim out/top_netlist.v
+Vivado% start_gui
+§§
+yosys> write_verilog -noattr top_netlist.v
+yosys> show u_skid
+§§
+Both will write the synthesised netlist back out as Verilog made of device cells, which is the plainest way to see what your code became.
+
+For a picture, Vivado's schematic viewer needs the graphical interface (`start_gui` opens it on the design already in memory). Yosys's `show` draws the selected module with Graphviz; run it before flattening, for instance after `prep -top top`, so `u_skid` is still a module.
+§ | Help
+Vivado% help synth_design
+Vivado% help -category timing
+§§
+yosys> help synth_ice40
+yosys> help select
+§§
+Both shells document every command from inside. `help synth_ice40` prints the full list of passes it runs, which is the next listing.
+</script>
+<script type="application/json" data-vx-tokens>{"cols":[[["vivado -mode tcl",0],["Vivado% open_checkpoint out/post_synth.dcp",0],["Vivado% report_utilization",0],["Vivado% llength [get_cells -hier ",0,"\\",6],["            -filter {REF_NAME ",0,"==",1," FDRE}]",0],["Vivado% get_pins -leaf ",0,"\\",6],["    -of_objects [get_nets u_skid/s_ready] ",0,"\\",6],["    -filter {DIRECTION ",0,"==",1," IN}",0],["Vivado% get_property FLAT_PIN_COUNT ",0,"\\",6],["    [get_nets u_skid/s_ready]",0],["Vivado% report_high_fanout_nets ",0,"\\",6],["    -max_nets ",0,"5",9," -timing",0],["Vivado% write_verilog -force ",0,"\\",6],["    -mode funcsim out/top_netlist.v",0],["Vivado% start_gui",0],["Vivado% help synth_design",0],["Vivado% help -category timing",0]],[["yosys",10," ",0,"top.v",13," ",0,"skid.v",13],["yosys",10,"> ",0,"synth_ice40",13," ",0,"-top",5," ",0,"top",13],["yosys",10,"> ",0,"stat",13],["yosys",10,"> ",0,"select",13," ",0,"-count",5," ",0,"t:SB_DFFE",13],["yosys",10,"> ",0,"select",13," ",0,"-list",5," ",0,"w:u_skid.s_ready",13," ",0,"%co",13],["yosys",10,"> ",0,"ltp",13],["yosys",10,"> ",0,"write_verilog",13," ",0,"-noattr",5," ",0,"top_netlist.v",13],["yosys",10,"> ",0,"show",13," ",0,"u_skid",13],["yosys",10,"> ",0,"help",13," ",0,"synth_ice40",13],["yosys",10,"> ",0,"help",13," ",0,"select",13]]]}</script>
+</vx-code>
+
+<section class="vx-prose">
+<h2>What synthesis consists of</h2>
+<p>Here the two tools differ most in character. Yosys is a collection of small passes, and <code>synth_ice40</code> is a script of them that <code>help synth_ice40</code> prints in full. Any pass can be run alone, and <code>synth_ice40 -run begin:map_luts</code> stops part-way so you can inspect the result. Vivado's <code>synth_design</code> is a single command with options; its log names its phases but they are not separate commands.</p>
+</section>
+
+<vx-code id="passes" lang="bash">
+<script type="text/plain">
+§ | Read and elaborate
+begin:
+    read_verilog -D ICE40_HX -lib -specify -DTIMING=1 +/ice40/cells_sim.v
+    hierarchy -check -top top
+    proc
+§§
+Loads the library of iCE40 cells, checks that every instantiated module exists, and converts each `always` block into multiplexers and flops (`proc`).
+
+Vivado's log calls this stage "RTL Elaboration". `synth_design -rtl` stops there and opens that view.
+§ | Flatten
+flatten:
+    flatten
+§§
+Dissolves the module hierarchy into one flat netlist, so `u_skid`'s wires become `u_skid.s_ready` and so on. `-noflatten` keeps the hierarchy.
+
+Vivado's counterpart is an option, `-flatten_hierarchy`, whose default `rebuilt` flattens for optimisation and then restores the original hierarchy's names.
+§ | Technology-independent optimisation
+coarse:
+    opt_expr; opt_clean; opt -nodffe -nosdff
+    fsm; opt; wreduce; peepopt; share
+    alumacc; memory -nomap
+§§
+Simplifies expressions, finds and re-encodes state machines (`fsm`), trims unused bits (`wreduce`), shares arithmetic, and collects memories. Nothing here is specific to the iCE40 yet.
+
+Vivado's log: "Cross Boundary and Area Optimization" and "Timing Optimization".
+§ | Map to the device's cells
+map_ram:    memory_libmap ...          # block RAM, SPRAM
+map_gates:  techmap ...; ice40_opt    # adders to carry cells
+map_ffs:    dfflegalize ...; techmap -map +/ice40/ff_map.v
+map_luts:   abc9 ...; opt_lut -tech ice40
+map_cells:  techmap -map +/ice40/cells_map.v; clean
+§§
+Each kind of logic is mapped in turn: memories to block RAM, arithmetic to carry chains, flops to the `SB_DFF*` family (the reset lesson's `dfflegalize` is here), and everything left to four-input lookup tables by the ABC tool.
+
+Vivado's log: "Technology Mapping". Its targets are LUTs of up to six inputs, `FDRE`-family flops and `CARRY4` cells.
+§ | Check and write
+check:
+    hierarchy -check; stat; check -noinit
+json:
+    write_json top.json
+§§
+Prints the cell statistics and writes the netlist. The `stat` output is the first thing to read in `top.log`.
+
+Vivado ends synthesis with a table headed "Report Cell Usage".
+</script>
+<script type="application/json" data-vx-tokens>{"cols":[[["begin:",10],["    ",0,"read_verilog",10," ",0,"-D",5," ",0,"ICE40_HX",13," ",0,"-lib",5," ",0,"-specify",5," ",0,"-DTIMING=1",5," ",0,"+/ice40/cells_sim.v",13],["    ",0,"hierarchy",10," ",0,"-check",5," ",0,"-top",5," ",0,"top",13],["    ",0,"proc",10],["flatten:",10],["    ",0,"flatten",10],["coarse:",10],["    ",0,"opt_expr",10,";",1," ",0,"opt_clean",10,";",1," ",0,"opt",10," ",0,"-nodffe",5," ",0,"-nosdff",5],["    ",0,"fsm",10,";",1," ",0,"opt",10,";",1," ",0,"wreduce",10,";",1," ",0,"peepopt",10,";",1," ",0,"share",10],["    ",0,"alumacc",10,";",1," ",0,"memory",10," ",0,"-nomap",5],["map_ram:",10,"    ",0,"memory_libmap",13," ",0,"...",13,"          ",0,"# block RAM, SPRAM",3],["map_gates:",10,"  ",0,"techmap",13," ",0,"...",13,";",1," ",0,"ice40_opt",10,"    ",0,"# adders to carry cells",3],["map_ffs:",10,"    ",0,"dfflegalize",13," ",0,"...",13,";",1," ",0,"techmap",10," ",0,"-map",5," ",0,"+/ice40/ff_map.v",13],["map_luts:",10,"   ",0,"abc9",13," ",0,"...",13,";",1," ",0,"opt_lut",10," ",0,"-tech",5," ",0,"ice40",13],["map_cells:",10,"  ",0,"techmap",13," ",0,"-map",5," ",0,"+/ice40/cells_map.v",13,";",1," ",0,"clean",10],["check:",10],["    ",0,"hierarchy",10," ",0,"-check",5,";",1," ",0,"stat",10,";",1," ",0,"check",10," ",0,"-noinit",5],["json:",10],["    ",0,"write_json",10," ",0,"top.json",13]]]}</script>
+</vx-code>
+
+<section class="vx-prose">
+<h2>Reading what comes out</h2>
+<p>The layouts below are real: the Vivado headers are from a published Vivado 2024.2 report, the open-flow formats from the tools' source and public logs. The numbers are made up to suit this design, because neither flow was run for this page.</p>
+</section>
+
+<vx-code id="out" lang="bash bash" columns="code code note" heads="Vivado|Open flow|How to read it">
+<script type="text/plain">
+§ | Cells after synthesis
+Report Cell Usage:
++------+-------+------+
+|      |Cell   |Count |
++------+-------+------+
+|1     |CARRY4 |     9|
+|2     |LUT2   |    10|
+|3     |LUT3   |    11|
+|4     |LUT6   |     5|
+|5     |FDRE   |    45|
+|6     |FDSE   |     1|
++------+-------+------+
+§§
+=== top ===
+
+        +----------Local Count, excluding submodules.
+        |
+      130 cells
+       32   SB_CARRY
+       24   SB_DFF
+       21   SB_DFFE
+        1   SB_DFFESS
+       52   SB_LUT4
+§§
+Both list the device cells the design became; either way there are 46 flops, which is what `top` and `skid` declare. The flops are recognisable from the reset lesson: `FDRE` and `SB_DFFE` for the enabled data registers, one set-type flop for `s_ready`, which resets to 1.
+
+Yosys from version 0.57 prints counts first, as here. Older versions print "Number of cells:" with the count on the right; both are in circulation.
+§ | Utilisation after place and route
+|    Site Type    | Used | Fixed | Prohibited | Available | Util% |
+| Slice LUTs*     |   26 |     0 |          0 |     20800 |  0.13 |
+|   LUT as Logic  |   26 |     0 |          0 |     20800 |  0.13 |
+| Slice Registers |   46 |     0 |          0 |     41600 |  0.11 |
+§§
+Info: Device utilisation:
+Info: 	         ICESTORM_LC:      64/   5280     1%
+Info: 	        ICESTORM_RAM:       0/     30     0%
+Info: 	               SB_IO:       4/     96     4%
+Info: 	               SB_GB:       1/      8    12%
+Info: 	        ICESTORM_DSP:       0/      8     0%
+§§
+Used against available for each kind of resource. `ICESTORM_LC` is a logic cell: one LUT with its optional flop and carry. `SB_GB` is a global buffer; the one in use here carries the clock.
+
+The 5280 logic cells against the Artix-7's 20800 six-input LUTs is the scale difference between the two boards.
+§ | Timing
+    WNS(ns)      TNS(ns)  TNS Failing Endpoints  TNS Total Endpoints      WHS(ns)      THS(ns) ...
+      6.412        0.000                      0                   46        0.121        0.000 ...
+
+All user specified timing constraints are met.
+§§
+Info: Max frequency for clock 'clk$SB_IO_IN_$glb_clk': 142.37 MHz (PASS at 12.00 MHz)
+§§
+The same fact stated two ways, as the timing lesson explained. Vivado reports slack against your period: WNS 6.412 ns of a 10 ns period means the worst path takes about 3.6 ns. nextpnr reports the fastest clock the worst path allows and compares it with the target.
+
+Vivado's line also carries hold (WHS, THS). nextpnr reports hold only when it is violated.
+
+The odd clock name is nextpnr's: the net after the input pad and the global buffer it inserted.
+</script>
+<script type="application/json" data-vx-tokens>{"cols":[[["Report",10," ",0,"Cell",13," ",0,"Usage:",13],["+------+-------+------+",10],["|",1,"      ",0,"|",1,"Cell",10,"   ",0,"|",1,"Count",10," ",0,"|",1],["+------+-------+------+",10],["|",1,"1",10,"     ",0,"|",1,"CARRY4",10," ",0,"|",1,"     ",0,"9",10,"|",1],["|",1,"2",10,"     ",0,"|",1,"LUT2",10,"   ",0,"|",1,"    ",0,"10",10,"|",1],["|",1,"3",10,"     ",0,"|",1,"LUT3",10,"   ",0,"|",1,"    ",0,"11",10,"|",1],["|",1,"4",10,"     ",0,"|",1,"LUT6",10,"   ",0,"|",1,"     ",0,"5",10,"|",1],["|",1,"5",10,"     ",0,"|",1,"FDRE",10,"   ",0,"|",1,"    ",0,"45",10,"|",1],["|",1,"6",10,"     ",0,"|",1,"FDSE",10,"   ",0,"|",1,"     ",0,"1",10,"|",1],["+------+-------+------+",10],["|",1,"    ",0,"Site",10," ",0,"Type",13,"    ",0,"|",1," ",0,"Used",10," ",0,"|",1," ",0,"Fixed",10," ",0,"|",1," ",0,"Prohibited",10," ",0,"|",1," ",0,"Available",10," ",0,"|",1," ",0,"Util%",10," ",0,"|",1],["|",1," ",0,"Slice",10," ",0,"LUTs",13,"*",5,"     ",0,"|",1,"   ",0,"26",10," ",0,"|",1,"     ",0,"0",10," ",0,"|",1,"          ",0,"0",10," ",0,"|",1,"     ",0,"20800",10," ",0,"|",1,"  ",0,"0.13",10," ",0,"|",1],["|",1,"   ",0,"LUT",10," ",0,"as",13," ",0,"Logic",13,"  ",0,"|",1,"   ",0,"26",10," ",0,"|",1,"     ",0,"0",10," ",0,"|",1,"          ",0,"0",10," ",0,"|",1,"     ",0,"20800",10," ",0,"|",1,"  ",0,"0.13",10," ",0,"|",1],["|",1," ",0,"Slice",10," ",0,"Registers",13," ",0,"|",1,"   ",0,"46",10," ",0,"|",1,"     ",0,"0",10," ",0,"|",1,"          ",0,"0",10," ",0,"|",1,"     ",0,"41600",10," ",0,"|",1,"  ",0,"0.11",10," ",0,"|",1],["    ",0,"WNS(ns",10,")      TNS(",0,"ns",10,")  TNS Failing Endpoints  TNS Total Endpoints      WHS(",0,"ns",10,")      THS(",0,"ns",10,") ...",0],["      ",0,"6.412",10,"        ",0,"0.000",9,"                      ",0,"0",9,"                   ",0,"46",9,"        ",0,"0.121",9,"        ",0,"0.000",9," ",0,"...",13],[],["All",10," ",0,"user",13," ",0,"specified",13," ",0,"timing",13," ",0,"constraints",13," ",0,"are",13," ",0,"met.",13]],[["===",13," ",0,"top",13," ",0,"===",13],[],["        ",0,"+----------Local",10," ",0,"Count,",13," ",0,"excluding",13," ",0,"submodules.",13],["        ",0,"|",1],["      ",0,"130",10," ",0,"cells",13],["       ",0,"32",10,"   ",0,"SB_CARRY",13],["       ",0,"24",10,"   ",0,"SB_DFF",13],["       ",0,"21",10,"   ",0,"SB_DFFE",13],["        ",0,"1",10,"   ",0,"SB_DFFESS",13],["       ",0,"52",10,"   ",0,"SB_LUT4",13],["Info:",10," ",0,"Device",13," ",0,"utilisation:",13],["Info:",10," \t         ",0,"ICESTORM_LC:",13,"      ",0,"64/",13,"   ",0,"5280",9,"     ",0,"1%",13],["Info:",10," \t        ",0,"ICESTORM_RAM:",13,"       ",0,"0/",13,"     ",0,"30",9,"     ",0,"0%",13],["Info:",10," \t               ",0,"SB_IO:",13,"       ",0,"4/",13,"     ",0,"96",9,"     ",0,"4%",13],["Info:",10," \t               ",0,"SB_GB:",13,"       ",0,"1/",13,"      ",0,"8",9,"    ",0,"12%",13],["Info:",10," \t        ",0,"ICESTORM_DSP:",13,"       ",0,"0/",13,"      ",0,"8",9,"     ",0,"0%",13],["Info:",10," ",0,"Max",13," ",0,"frequency",13," ",0,"for",13," ",0,"clock",13," ",0,"'clk$SB_IO_IN_$glb_clk':",13," ",0,"142.37",9," ",0,"MHz",13," (PASS ",0,"at",13," ",0,"12.00",9," ",0,"MHz",13,")",0]]]}</script>
+</vx-code>
+
+<section class="vx-prose">
+<h2>Simulating before building</h2>
+</section>
+
+<vx-code id="simc" lang="bash bash" columns="code code note" heads="Vivado simulator|Icarus Verilog and Verilator|What corresponds">
+<script type="text/plain">
+§ | Compile, elaborate, run
+xvlog skid.v top.v tb.v
+xelab -debug typical tb -s tb_sim
+xsim tb_sim -R
+§§
+iverilog -g2012 -o tb.vvp tb.v top.v skid.v
+vvp tb.vvp
+§§
+Vivado's simulator is three programs run from the ordinary shell, not Tcl commands: compile each file, link ("elaborate") the testbench into a named snapshot, run it. `-R` runs to the end and quits.
+
+Icarus compiles and links in one step and `vvp` runs the result. `-g2012` enables SystemVerilog syntax. For waveforms the testbench calls `$dumpfile` and `$dumpvars`, and GTKWave opens the file.
+§ | A faster simulator and a linter
+# (xsim is the one simulator)
+§§
+verilator --lint-only -Wall skid.v
+verilator --binary -j 0 --trace-vcd tb.sv top.v skid.v
+§§
+Verilator compiles Verilog to C++ and is much faster on long runs. `--lint-only -Wall` is worth running on every file whichever flow you build with: it reports width mismatches and unused signals that both synthesis tools accept silently.
+
+`--binary` needs Verilator 5.002 or later. `--trace-vcd` is the current spelling; older versions call it `--trace`.
+</script>
+<script type="application/json" data-vx-tokens>{"cols":[[["xvlog",10," ",0,"skid.v",13," ",0,"top.v",13," ",0,"tb.v",13],["xelab",10," ",0,"-debug",5," ",0,"typical",13," ",0,"tb",13," ",0,"-s",5," ",0,"tb_sim",13],["xsim",10," ",0,"tb_sim",13," ",0,"-R",5],["# (xsim is the one simulator)",3]],[["iverilog",10," ",0,"-g2012",5," ",0,"-o",5," ",0,"tb.vvp",13," ",0,"tb.v",13," ",0,"top.v",13," ",0,"skid.v",13],["vvp",10," ",0,"tb.vvp",13],["verilator",10," ",0,"--lint-only",5," ",0,"-Wall",5," ",0,"skid.v",13],["verilator",10," ",0,"--binary",5," ",0,"-j",5," ",0,"0",9," ",0,"--trace-vcd",5," ",0,"tb.sv",13," ",0,"top.v",13," ",0,"skid.v",13]]]}</script>
+</vx-code>
+
+<section class="vx-prose">
+<h2>Honest differences</h2>
+</section>
+
+<div class="cmpwrap">
+<table class="cmp">
+<thead><tr><th></th><th>Vivado</th><th>Yosys + nextpnr + IceStorm</th></tr></thead>
+<tbody>
+<tr><td>Devices</td><td>AMD parts only: 7-series, UltraScale, UltraScale+, Versal.</td><td>nextpnr's stable targets are Lattice iCE40, ECP5 and Nexus, Gowin, GateMate and NanoXplore. Yosys has a <code>synth_xilinx</code>, and nextpnr lists Xilinx 7-series only as experimental.</td></tr>
+<tr><td>Constraints</td><td>The full XDC language of the constraints lesson: exceptions, generated clocks, I/O delays, bus skew.</td><td>Pins and clock frequencies. Nothing else, as that lesson's table showed.</td></tr>
+<tr><td>Timing-driven optimisation</td><td>Every step from synthesis on works against the constraints. Retiming, register duplication and physical optimisation are built in.</td><td>Synthesis is not timing-driven for iCE40. nextpnr places and routes to the target frequency. No retiming, no automatic duplication: the retiming lesson's "by hand" column.</td></tr>
+<tr><td>Seeing inside</td><td>Query commands and reports on an in-memory design; intermediate forms are checkpoints only Vivado reads. The bitstream format is not documented.</td><td>Every intermediate is a readable file (JSON netlist, text bitstream), every synthesis pass can be run alone, and the tools' source is the documentation of last resort.</td></tr>
+<tr><td>Supplied blocks</td><td>A large catalogue of IP: memory interfaces, transceivers, the AXI infrastructure and XPM macros used in earlier lessons.</td><td>None. You write or borrow everything, and instantiate device primitives such as <code>SB_PLL40_PAD</code> yourself.</td></tr>
+<tr><td>Simulation</td><td><code>xsim</code>, included, with vendor models of every primitive and IP block.</td><td>Icarus or Verilator, separate projects. Yosys ships simulation models of the iCE40 cells for post-synthesis runs.</td></tr>
+<tr><td>Licence and cost</td><td>Proprietary. From the 2026.1 release a licence file is required to start it; the BASIC tier, covering all 7-series and the smaller UltraScale+ parts, is "$0" with free annual renewal.</td><td>Open source under the ISC licence (IceStorm says "most of" it is). Nothing to register.</td></tr>
+<tr><td>Speed of a small build</td><td>Minutes, much of it start-up and fixed overhead, for a design this size.</td><td>Seconds. This is from general experience, not measured for this page.</td></tr>
+<tr><td>Reproducibility</td><td>The documentation checked makes no general promise. It does say the router's <code>-ultrathreads</code> option trades "repeatability" for speed, which implies the default is repeatable.</td><td>nextpnr's random seed is a fixed constant unless <code>--seed</code> or <code>--randomize-seed</code> is given. The tools can be built from source at a pinned version.</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="vx-cards">
+<h2>What carries over between them</h2>
+<div><h3>The stages are the same</h3><p>Read, synthesise, place, route, report, write, program. Knowing one flow's stage tells you what to look for in the other, even when it is hidden inside a bigger command.</p></div>
+<div><h3>The questions are the same</h3><p>How many cells of which kind, what does this net drive, what is the worst path and how much slack has it. Each tool can answer, by a query in Vivado and by a selection or a log line in the open flow.</p></div>
+<div><h3>A script is the build</h3><p>A <code>build.tcl</code> in non-project mode and a Makefile are the same idea: the complete recipe in a file under version control, runnable without a mouse. Start there in both.</p></div>
+</div>
+
+<div class="vx-cards">
+<h2>Habits worth having in both</h2>
+<div><h3>Read the cell counts after synthesis</h3><p>A register you expected in a block RAM or DSP cell showing up as hundreds of flops is visible here first, before place and route makes it a timing problem.</p></div>
+<div><h3>Keep the log</h3><p><code>vivado.log</code>, and <code>yosys -l</code> with <code>nextpnr-ice40 --log</code>. Warnings about undriven wires, inferred latches and unconstrained clocks are in there and nowhere else.</p></div>
+<div><h3>Use the shell to learn</h3><p>When a report surprises you, open the design interactively and ask about the one net or cell. Five minutes at <code>Vivado%</code> or <code>yosys&gt;</code> teaches more than rereading the report.</p></div>
+</div>
+
+<section class="vx-prose">
+<p><strong>What was checked.</strong> None of these tools is installed on the machine this page was written on, so no command here was run. Every Yosys, nextpnr, icepack, iceprog and icetime option, the <code>synth_ice40</code> pass list, the PCF pin numbers and the output formats were read from the projects' current source and the iCEBreaker examples. Every Vivado command and option was read from AMD's current guides (UG835, UG892, UG894, UG900, UG906, UG908, UG973), and the report headers from a publicly posted Vivado 2024.2 report. Not confirmed: the part string <code>xc7a35ticsg324-1L</code> in exactly that spelling (Digilent's data sheet gives it in capitals; the board is now marked retired); that flattened names take the form <code>u_skid.s_ready</code> and that <code>FDRE</code>, <code>SB_DFFE</code> and <code>SB_DFFESS</code> are the cells this design maps to, which are expectations from the earlier lessons; that <code>yosys</code> given only Verilog files stays in its shell, which was inferred from its source; the Vivado launcher's <code>-nolog</code> and <code>-nojournal</code> switches, which the guides do not list and this page does not use; <code>help -category</code>; the build-time comparison. All numbers in the sample outputs are invented.</p>
+</section>
+
+</main>
+<script>
+// Visual-explanations kit. Dependency-free custom elements; inline this at the END of <body>,
+// after the elements it upgrades, so their children are already parsed.
+(() => {
+  const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+
+  // Inline markup for notes: `code`, **strong**, *em*, ^sup^. Code spans are left untouched.
+  const inline = s => s.split('`').map((part, i) => i % 2
+    ? `<code>${esc(part)}</code>`
+    : esc(part)
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\*([^*\s][^*]*)\*/g, '<em>$1</em>')
+      .replace(/\^([^^\s]+)\^/g, '<sup>$1</sup>')).join('')
+  const paragraphs = lines => lines.join('\n').trim().split(/\n\s*\n/).filter(Boolean)
+    .map(p => `<p>${inline(p.replace(/\s*\n\s*/g, ' '))}</p>`).join('')
+
+  const clean = text => text.replace(/^\s*\n/, '').replace(/\s+$/, '')
+  const source = el => {
+    const holder = el.querySelector(':scope > script[type="text/plain"]')
+    return clean(holder ? holder.textContent : el.textContent)
+  }
+  const IDENT = /[A-Za-z_$][\w$]*/g
+
+  // The § format of a <vx-code> listing: legend entries, then chunks of cells.
+  const parseListing = raw => {
+    const legend = [], chunks = []
+    let cur = null, m
+    for (const line of clean(raw).split('\n')) {
+      if ((m = line.match(/^§legend\s+(\S+)\s+(\S+)\s+(.*)$/))) legend.push({ key: m[1], hue: m[2], label: m[3] })
+      else if (line.trim() === '§§') { if (cur) cur.cells.push([]) }
+      else if ((m = line.match(/^§(?:\s+(.*))?$/))) {
+        const [left, ...tag] = (m[1] || '').split('|')
+        cur = { cat: '', id: '', tag: tag.join('|').trim(), cells: [[]] }
+        for (const word of left.trim().split(/\s+/).filter(Boolean)) {
+          if (word[0] === '#') cur.id = word.slice(1); else if (word !== '-') cur.cat = word
+        }
+        chunks.push(cur)
+      } else if (cur) cur.cells[cur.cells.length - 1].push(line)
+    }
+    return { legend, chunks }
+  }
+  // assemble.mjs loads this file outside a browser to share the parser; stop before the elements.
+  if (typeof customElements === 'undefined') { globalThis.vxKit = { parseListing }; return }
+
+  const root = document.documentElement
+  const store = {
+    get(key) { try { return JSON.parse(localStorage.getItem(key)) } catch { return null } },
+    set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* storage may be blocked */ } },
+  }
+
+  // ---- scrolling: hover effects pause until the page has been still for a moment ----
+  // Content moving under a still pointer changes what is hovered, and every change restyles and
+  // repaints while the page is trying to scroll. kit.css and symbol linking both check this flag.
+  let scrolling = 0
+  const scrollEnd = new Set()
+  addEventListener('scroll', () => {
+    if (!scrolling) root.classList.add('vx-scrolling')
+    clearTimeout(scrolling)
+    scrolling = setTimeout(() => { scrolling = 0; root.classList.remove('vx-scrolling'); for (const f of scrollEnd) f() }, 120)
+  }, { passive: true, capture: true })
+
+  // ---- code rendering ----
+  // A token is a span with class "t <kind>"; the kind sets a light and a dark colour (see kit.css).
+  // Identifiers outside keywords, comments and strings become .vx-id spans, which symbol linking uses.
+  const wrap = (text, cls) => cls ? `<span class="t ${cls}">${esc(text)}</span>` : esc(text)
+  const ident = (word, cls) => `<span class="${cls ? `t ${cls} ` : ''}vx-id" data-s="${esc(word)}">${esc(word)}</span>`
+  const linked = (text, cls, isKw) => {
+    let html = '', last = 0
+    for (const m of text.matchAll(IDENT)) {
+      html += wrap(text.slice(last, m.index), cls) + (isKw(m[0]) ? wrap(m[0], 'k') : ident(m[0], cls))
+      last = m.index + m[0].length
+    }
+    return html + wrap(text.slice(last), cls)
+  }
+  // Tokens made at build time by assemble.mjs: a flat [text, n, text, n, …] per line,
+  // where n = 2 * palette class + (1 if the text must not be symbol-linked).
+  const renderTokens = (line, isKw) => {
+    let html = ''
+    for (let i = 0; i < line.length; i += 2) {
+      const cls = line[i + 1] >> 1 ? 't' + (line[i + 1] >> 1) : ''
+      html += line[i + 1] & 1 ? wrap(line[i], cls) : linked(line[i], cls, isKw)
+    }
+    return html
+  }
+
+  // Fallback highlighter, used when a page was assembled without build-time tokens:
+  // comments, strings, numbers and keywords only.
+  const cLike = 'if else for while do return switch case break continue default struct enum static const void int char long short unsigned signed float double sizeof typedef union goto extern inline volatile'
+  const jsLike = 'const let var function return if else for while do class extends new this import export from default async await try catch finally throw typeof instanceof null undefined true false switch case break continue yield of in'
+  const LANGS = {
+    verilog: { line: ['//'], block: true, sized: true, kw: 'module endmodule input output inout wire reg logic parameter localparam assign always always_ff always_comb always_latch initial begin end if else case endcase for generate endgenerate posedge negedge or function endfunction task endtask integer genvar typedef enum struct packed' },
+    vhdl: { line: ['--'], nocase: true, kw: 'entity architecture is of begin end port map generic signal variable constant process if then else elsif case when others for loop in out inout downto to library use component type subtype function procedure return and or not xor rising_edge falling_edge' },
+    c: { line: ['//'], block: true, kw: cLike },
+    cpp: { line: ['//'], block: true, kw: cLike + ' class namespace template typename public private protected virtual override auto using new delete nullptr constexpr noexcept try catch throw bool true false this operator' },
+    java: { line: ['//'], block: true, kw: cLike + ' class interface extends implements public private protected final abstract new this super import package try catch finally throw throws boolean true false null synchronized instanceof' },
+    go: { line: ['//'], block: true, kw: 'func package import var const type struct interface map chan go defer select return if else for range switch case default break continue fallthrough nil true false' },
+    rust: { line: ['//'], block: true, kw: 'fn let mut const static struct enum impl trait pub use mod crate self Self super match if else for while loop in return break continue as where type unsafe async await move ref dyn true false' },
+    js: { line: ['//'], block: true, single: true, kw: jsLike },
+    ts: { line: ['//'], block: true, single: true, kw: jsLike + ' interface type enum implements readonly public private protected as keyof namespace declare abstract' },
+    python: { line: ['#'], single: true, kw: 'def class return if elif else for while in not and or is None True False import from as with try except finally raise lambda yield async await pass break continue global nonlocal assert del' },
+    bash: { line: ['#'], single: true, kw: 'if then else elif fi for while until do done case esac in function return local export readonly declare set unset shift exit' },
+    sql: { line: ['--'], block: true, single: true, nocase: true, kw: 'select from where group by having order limit offset insert into values update set delete create table index view drop alter add join left right inner outer full cross on as and or not null is in exists between like distinct union all case when then else end with primary key foreign references default' },
+  }
+  const ALIAS = { sv: 'verilog', systemverilog: 'verilog', 'c++': 'cpp', javascript: 'js', typescript: 'ts', py: 'python', sh: 'bash', shell: 'bash', golang: 'go' }
+  const tokenizers = new Map()
+  const tokenizer = (name, extra) => {
+    const key = name + '|' + (extra || '')
+    if (tokenizers.has(key)) return tokenizers.get(key)
+    const lang = LANGS[ALIAS[name] || name] || {}
+    const words = ((lang.kw || '') + ' ' + (extra || '')).split(/\s+/).filter(Boolean)
+    const kw = new Set(lang.nocase ? words.map(w => w.toLowerCase()) : words)
+    const rx = v => v.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&')
+    const comment = [lang.block && '\\/\\*[\\s\\S]*?\\*\\/', ...(lang.line || []).map(l => rx(l) + '.*')].filter(Boolean)
+    const string = ['"(?:\\\\.|[^"\\\\\\n])*"', lang.single && "'(?:\\\\.|[^'\\\\\\n])*'"].filter(Boolean)
+    const number = '\\b\\d[\\w.]*' + (lang.sized ? "(?:'[sS]?[bBoOdDhH][\\w?]+)?|'[sS]?[bBoOdDhH][\\w?]+" : '')
+    const re = new RegExp(`(${comment.join('|') || '(?!)'})|(${string.join('|')})|(${number})|([A-Za-z_$][\\w$]*)`, 'g')
+    const t = { re, isKw: w => kw.has(lang.nocase ? w.toLowerCase() : w) }
+    tokenizers.set(key, t)
+    return t
+  }
+  // Returns one HTML string per source line.
+  const highlight = (text, name, extra) => {
+    const { re, isKw } = tokenizer(name, extra)
+    const lines = ['']
+    const put = (s, cls) => s.split('\n').forEach((piece, i) => {
+      if (i) lines.push('')
+      if (piece) lines[lines.length - 1] += cls === 'id' ? ident(piece, '') : wrap(piece, cls)
+    })
+    let last = 0
+    for (const m of text.matchAll(re)) {
+      put(text.slice(last, m.index))
+      put(m[0], m[1] ? 'c' : m[2] ? 's' : m[3] ? 'n' : isKw(m[4]) ? 'k' : 'id')
+      last = m.index + m[0].length
+    }
+    put(text.slice(last))
+    return lines
+  }
+
+  const HUES = ['teal', 'magenta', 'amber', 'green', 'blue', 'red', 'violet']
+  const hueStyle = hue => HUES.includes(hue) ? ` style="--cat:var(--vx-${hue})"` : ''
+
+  // ---- <vx-code>: a listing split into chunks, each beside its explanation ----
+  class VxCode extends HTMLElement {
+    static observedAttributes = ['active']
+    connectedCallback() { if (!this._built) { this._built = true; this.build() } }
+    attributeChangedCallback() { if (this._built) this.applyActive() }
+
+    build() {
+      const columns = (this.getAttribute('columns') || 'code note').trim().split(/\s+/)
+      const langs = (this.getAttribute('lang') || '').trim().split(/\s+/)
+      const heads = this.hasAttribute('heads') ? this.getAttribute('heads').split('|') : null
+      const extra = this.getAttribute('keywords')
+      const { legend, chunks } = parseListing(source(this))
+      // Build-time tokens, one list of lines per code column (null where the language had no grammar).
+      let tokens = []
+      const holder = this.querySelector(':scope > script[data-vx-tokens]')
+      if (holder) try { tokens = JSON.parse(holder.textContent).cols || [] } catch { /* fall back */ }
+      const extraSet = new Set((extra || '').split(/\s+/).filter(Boolean))
+      const cursors = []
+      const hueOf = cat => (legend.find(l => l.key === cat) || { hue: cat }).hue
+      const counters = columns.map(() => Number(this.getAttribute('start') || 1))
+      const grid = columns.map(c => c === 'code' ? `minmax(0,${columns.length > 2 ? 1.2 : 1.5}fr)` : 'minmax(0,1fr)').join(' ')
+
+      let html = ''
+      if (legend.length) html += `<div class="vx-legend">${legend.map(l => `<span${hueStyle(l.hue)}><i></i>${inline(l.label)}</span>`).join('')}</div>`
+      html += `<div class="vx-listing" role="group" style="--vx-cols:${grid}">`
+      if (heads) html += `<div class="vx-row vx-heads">${columns.map((_, i) => `<div class="vx-cell">${esc((heads[i] || '').trim())}</div>`).join('')}</div>`
+      chunks.forEach((chunk, n) => {
+        let codeIndex = 0, tagged = false
+        html += `<div class="vx-row" data-n="${n + 1}" data-id="${esc(chunk.id)}"${hueStyle(hueOf(chunk.cat))}>`
+        columns.forEach((kind, i) => {
+          const lines = chunk.cells[i] || []
+          if (kind === 'code') {
+            const pre = tokens[codeIndex]
+            const at = cursors[codeIndex] || 0
+            const rendered = !lines.length ? []
+              : pre ? lines.map((_, k) => renderTokens(pre[at + k] || [], w => extraSet.has(w)))
+              : highlight(lines.join('\n'), langs[Math.min(codeIndex, langs.length - 1)] || '', extra)
+            cursors[codeIndex] = at + lines.length
+            codeIndex++
+            html += `<div class="vx-cell vx-codecell" data-col="${codeIndex}">${rendered.map((l, k) => `<span class="vx-l" data-n="${counters[i]++}" data-k="${k + 1}">${l}</span>`).join('')}</div>`
+          } else {
+            const tag = !tagged && chunk.tag ? `<span class="vx-tag">${inline(chunk.tag)}</span>` : ''
+            tagged = true
+            html += `<div class="vx-cell vx-note">${tag}${paragraphs(lines)}</div>`
+          }
+        })
+        html += '</div>'
+      })
+      this.innerHTML = html + '</div>'
+      this.applyActive()
+    }
+
+    // active="id other:3-5 third:2,4@2": chunk ids or numbers, optionally with lines counted
+    // inside the chunk, optionally limited to the nth code column.
+    applyActive() {
+      const wanted = (this.getAttribute('active') || '').trim().split(/\s+/).filter(Boolean).map(spec => {
+        const [, key, list, col] = spec.match(/^(.*?)(?::([\d,-]+))?(?:@(\d+))?$/)
+        let lines = null
+        if (list) {
+          lines = new Set()
+          for (const part of list.split(',')) {
+            const [from, to = from] = part.split('-').map(Number)
+            for (let k = from; k <= to; k++) lines.add(k)
+          }
+        }
+        return { key, lines, col }
+      })
+      let first = null
+      for (const row of this.querySelectorAll('.vx-row[data-n]')) {
+        const hits = wanted.filter(w => w.key === row.dataset.n || (row.dataset.id && w.key === row.dataset.id))
+        const byLine = hits.filter(h => h.lines)
+        row.classList.toggle('is-active', hits.length > 0)
+        row.classList.toggle('has-lines', byLine.length > 0)
+        if (byLine.length || row.querySelector('.is-line')) {
+          for (const l of row.querySelectorAll('.vx-l')) {
+            l.classList.toggle('is-line', byLine.some(h => (!h.col || h.col === l.parentNode.dataset.col) && h.lines.has(Number(l.dataset.k))))
+          }
+        }
+        if (hits.length && !first) first = row
+      }
+      this.classList.toggle('has-active', !!first)
+      if (first && this._scroll) {
+        // Keep the focus inside the part of the viewport a docked <vx-steps> panel leaves free; move only when needed.
+        const panel = document.querySelector('vx-steps')
+        const inset = panel && panel.insets ? panel.insets() : { top: 0, bottom: 0 }
+        const top = 12 + inset.top, bottom = innerHeight - 12 - inset.bottom
+        let r = first.getBoundingClientRect(), lead = 0
+        const line = first.querySelector('.is-line')
+        if (line && r.height > bottom - top) { r = line.getBoundingClientRect(); lead = 48 }
+        if (r.top < top || r.bottom > bottom) scrollBy({ top: r.top - top - lead, behavior: 'smooth' })
+      }
+      this._scroll = false
+    }
+
+    // Called by <vx-steps>: a step's focus="id other-id" picks the active chunks.
+    vxStep({ step, initial }) {
+      this._scroll = !initial
+      const focus = step.getAttribute('focus')
+      if (focus) this.setAttribute('active', focus); else this.removeAttribute('active')
+    }
+  }
+
+  // ---- <vx-trace>: a table of values, one row per moment; the current row is marked ----
+  // view="wave" draws the same table as a timing diagram: one lane per column, one slot per row;
+  // view="both" puts the two side by side. A row and its waveform slot are one thing: pointing at
+  // either marks both, and a tap goes to the step that shows it (or, with no such step, pins it).
+  const VIEWS = { table: 'Table', wave: 'Waveform', both: 'Both' }
+  let traceCount = 0
+  const plain = s => s.replace(/[`*^]/g, '')
+  class VxTrace extends HTMLElement {
+    static observedAttributes = ['row', 'view']
+    connectedCallback() { if (!this._built) { this._built = true; this.build() } }
+    attributeChangedCallback(name) { if (this._built) { if (name === 'view') this.applyView(); else this.applyRow() } }
+
+    build() {
+      const rows = source(this).split('\n').filter(l => l.trim()).map(l => l.split('|').map(c => c.trim()))
+      const [head, ...body] = rows
+      this._head = head
+      this._body = body
+      this._syms = []
+      const caption = this.getAttribute('caption')
+      this.innerHTML = `<div class="vx-trace-top">${caption ? `<div class="vx-trace-caption">${inline(caption)}</div>` : ''}<span class="vx-trace-modes" role="group" aria-label="Show as">${Object.entries(VIEWS).map(([v, label]) => `<button type="button" class="vx-trace-view" data-view="${v}">${label}</button>`).join('')}</span></div>`
+        + '<div class="vx-trace-views"><div class="vx-trace-wrap vx-trace-table"><table>'
+        + `<thead><tr>${head.map(h => `<th scope="col">${inline(h)}</th>`).join('')}</tr></thead><tbody>`
+        + body.map((r, i) => `<tr>${r.map((c, j) => `<td${i && j && body[i - 1][j] !== c ? ' class="is-changed"' : ''}>${inline(c)}</td>`).join('')}</tr>`).join('')
+        + '</tbody></table></div><div class="vx-trace-wrap vx-trace-wave" hidden></div></div>'
+      this.querySelector('.vx-trace-modes').addEventListener('click', e => {
+        const b = e.target.closest('button')
+        if (b) this.setAttribute('view', b.dataset.view)
+      })
+      // Which data row (1-based) an event is over: a table row, or a slot of the waveform.
+      const rowAt = e => {
+        const tr = e.target.closest('tbody tr')
+        if (tr) return tr.sectionRowIndex + 1
+        const svg = e.target.closest('.vx-wave')
+        if (!svg || !this._wave) return 0
+        const i = Math.floor((e.clientX - svg.getBoundingClientRect().left - this._wave.gutter) / this._wave.cw)
+        return i >= 0 && i < this._body.length ? i + 1 : 0
+      }
+      this.addEventListener('click', e => {
+        const row = rowAt(e)
+        if (!row) return
+        // Driven by a stepper that has a step for this row: go there. Otherwise pin the row; a second tap releases it.
+        for (const steps of document.querySelectorAll('vx-steps')) {
+          if (!this.id || !(steps.getAttribute('for') || '').split(/\s+/).includes(this.id) || !steps.steps) continue
+          const i = steps.steps.findIndex(st => Number(st.getAttribute('row')) === row)
+          if (i >= 0) { this._pick = 0; steps.go(i); return }
+        }
+        this._pick = this._pick === row ? 0 : row
+        this.mark(e.target.closest('tbody') ? 'wave' : 'table')
+      })
+      // Touch has no hover; there a tap does the marking.
+      this.addEventListener('pointermove', e => {
+        if (e.pointerType === 'touch') return
+        const row = rowAt(e)
+        if (row !== this._hot) { this._hot = row; this.mark() }
+      })
+      this.addEventListener('pointerleave', () => { if (this._hot) { this._hot = 0; this.mark() } })
+      this.applyView()
+    }
+
+    get view() { const v = this.getAttribute('view'); return v in VIEWS ? v : 'table' }
+
+    applyView() {
+      const view = this.view
+      this.dataset.view = view
+      this.querySelector('.vx-trace-table').hidden = view === 'wave'
+      this.querySelector('.vx-trace-wave').hidden = view === 'table'
+      for (const b of this.querySelectorAll('.vx-trace-view')) b.setAttribute('aria-pressed', String(b.dataset.view === view))
+      if (view !== 'table' && !this._wave) this.drawWave()
+      this.applyRow()
+    }
+
+    // Marks the pinned and pointed-at rows in the table and on the waveform. reveal names the view to scroll
+    // the pinned row into sight in: the one that was not tapped.
+    mark(reveal) {
+      const pick = this._pick || 0, hot = this._hot || 0
+      this.querySelectorAll('tbody tr').forEach((tr, i) => {
+        tr.classList.toggle('is-picked', pick === i + 1)
+        tr.classList.toggle('is-hot', hot === i + 1)
+      })
+      if (reveal === 'table' && pick && this.view !== 'wave') this.querySelector('tbody').rows[pick - 1].scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      if (!this._wave || this.view === 'table') return
+      const { gutter, cw } = this._wave
+      for (const [cls, row] of [['.vx-wave-pick', pick], ['.vx-wave-hot', hot]]) {
+        const rect = this.querySelector(cls)
+        rect.setAttribute('visibility', row ? 'visible' : 'hidden')
+        if (row) rect.setAttribute('x', gutter + (row - 1) * cw)
+      }
+      if (reveal === 'wave' && pick) this.showSlot(pick)
+    }
+
+    showSlot(row) {
+      const { gutter, cw } = this._wave
+      const wrap = this.querySelector('.vx-trace-wave'), x = gutter + (row - 1) * cw
+      if (x - gutter < wrap.scrollLeft || x + cw > wrap.scrollLeft + wrap.clientWidth) wrap.scrollLeft = x - gutter
+    }
+
+    // Columns holding only 0 and 1 become a level line; anything else becomes a bus,
+    // one box per run of equal values, labelled in its first slot. clock="name" adds a clock lane with one period per row.
+    drawWave() {
+      const head = this._head, body = this._body, n = body.length
+      const lanes = head.slice(1).map((h, j) => {
+        const vals = body.map(r => r[j + 1] ?? '')
+        return { name: plain(h), sym: this._syms[j + 1], vals, bit: vals.every(v => v === '0' || v === '1') }
+      })
+      const clock = this.getAttribute('clock')
+      if (clock) lanes.unshift({ name: clock, clock: true, vals: [] })
+      const CH = 7, LH = 28, TOP = 22
+      const longest = Math.max(...body.map(r => plain(r[0] || '').length), ...lanes.filter(l => !l.bit).flatMap(l => l.vals.map(v => plain(v).length)))
+      const cw = Math.min(150, Math.max(46, 18 + CH * longest))
+      const gutter = 16 + CH * Math.max(...lanes.map(l => l.name.length))
+      const W = gutter + cw * n + 2, H = TOP + LH * lanes.length + 4
+      const id = 'vx-wave-' + ++traceCount
+      let grid = '', labels = '', names = '', signals = ''
+      for (let i = 0; i <= n; i++) grid += `M${gutter + i * cw} ${TOP - 4}V${H}`
+      body.forEach((r, i) => { labels += `<text class="vx-wave-t" x="${gutter + (i + .5) * cw}" y="13" text-anchor="middle">${esc(plain(r[0] || ''))}</text>` })
+      lanes.forEach((lane, k) => {
+        const y = TOP + k * LH, hi = y + 5, lo = y + LH - 6, mid = (hi + lo) / 2
+        names += `<text class="vx-wave-name" x="${gutter - 10}" y="${mid + 4}" text-anchor="end"${lane.sym ? ` data-s="${esc(lane.sym)}"` : ''}>${esc(lane.name)}</text>`
+        if (lane.clock) {
+          let d = `M${gutter} ${lo}`
+          for (let i = 0; i < n; i++) d += `V${hi}H${gutter + (i + .5) * cw}V${lo}H${gutter + (i + 1) * cw}`
+          signals += `<path class="vx-wave-clk" d="${d}"/>`
+        } else if (lane.bit) {
+          const level = v => v === '1' ? hi : lo
+          let d = `M${gutter} ${level(lane.vals[0])}`
+          lane.vals.forEach((v, i) => { d += `${i && v !== lane.vals[i - 1] ? `V${level(v)}` : ''}H${gutter + (i + 1) * cw}` })
+          signals += `<path class="vx-wave-bit" d="${d}"/>`
+        } else {
+          for (let s = 0, e; s < n; s = e) {
+            for (e = s + 1; e < n && lane.vals[e] === lane.vals[s]; e++);
+            const x1 = gutter + s * cw, x2 = gutter + e * cw
+            signals += `<path class="vx-wave-bus" d="M${x1} ${mid}L${x1 + 4} ${hi}H${x2 - 4}L${x2} ${mid}L${x2 - 4} ${lo}H${x1 + 4}Z"/>`
+              + `<text x="${x1 + cw / 2}" y="${mid + 4}" text-anchor="middle">${esc(plain(lane.vals[s]))}</text>`
+          }
+        }
+      })
+      // The mask dims everything after the current row without knowing the colour behind it.
+      this.querySelector('.vx-trace-wave').innerHTML = `<svg class="vx-wave" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Waveform of the same values">`
+        + `<mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#fff"/><rect class="vx-wave-future" y="0" height="${H}" width="0" fill="#000" fill-opacity=".7"/></mask>`
+        + `<rect class="vx-wave-now" y="0" height="${H}" width="${cw}" visibility="hidden"/><rect class="vx-wave-hot" y="0" height="${H}" width="${cw}" visibility="hidden"/><path class="vx-wave-grid" d="${grid}"/>${names}`
+        + `<g mask="url(#${id})">${labels}${signals}</g><rect class="vx-wave-pick" y="1" height="${H - 2}" width="${cw}" rx="3" visibility="hidden"/></svg>`
+      this._wave = { gutter, cw, W }
+    }
+
+    applyRow() {
+      const row = Number(this.getAttribute('row')) || 0
+      this.querySelectorAll('tbody tr').forEach((tr, i) => {
+        tr.classList.toggle('is-current', row === i + 1)
+        tr.classList.toggle('is-future', row > 0 && i + 1 > row)
+      })
+      this.mark()
+      if (!this._wave || this.view === 'table') return
+      const { gutter, cw, W } = this._wave
+      const now = this.querySelector('.vx-wave-now'), future = this.querySelector('.vx-wave-future')
+      now.setAttribute('visibility', row ? 'visible' : 'hidden')
+      now.setAttribute('x', gutter + (row - 1) * cw)
+      future.setAttribute('x', row ? gutter + row * cw : W)
+      future.setAttribute('width', row ? Math.max(0, W - gutter - row * cw) : 0)
+      if (row) this.showSlot(row)
+    }
+
+    vxStep({ step }) {
+      const row = step.getAttribute('row')
+      this._pick = 0
+      if (row) this.setAttribute('row', row); else this.removeAttribute('row')
+    }
+  }
+
+  // ---- <vx-steps for="id id">: steps through <vx-step> children and drives the named targets ----
+  // The panel docks to any edge, resizes by its grip and collapses to its bar; the choice is remembered.
+  const DOCKS = ['top', 'right', 'bottom', 'left']
+  const narrow = matchMedia('(max-width:820px)')
+  class VxSteps extends HTMLElement {
+    connectedCallback() {
+      if (this._built) return
+      this._built = true
+      this.steps = [...this.querySelectorAll(':scope > vx-step')]
+      this.index = 0
+      const body = document.createElement('div')
+      body.className = 'vx-steps-body'
+      body.append(...this.childNodes)
+      const bar = document.createElement('div')
+      bar.className = 'vx-steps-bar'
+      bar.innerHTML = '<button type="button" data-d="-1" aria-label="Previous step">←</button>'
+        + '<span class="vx-count" aria-live="polite"></span>'
+        + '<button type="button" data-d="1" aria-label="Next step">→</button>'
+        + '<span class="vx-steps-title"></span><span class="vx-steps-hint">← → keys step</span>'
+        + '<button type="button" class="vx-steps-toggle" aria-expanded="true"></button>'
+        + `<span class="vx-dock" role="group" aria-label="Panel position">${DOCKS.map(d => `<button type="button" data-dock="${d}" aria-label="Dock ${d}" title="Dock ${d}"><i></i></button>`).join('')}</span>`
+        + '<button type="button" class="vx-steps-fold"><i></i></button>'
+      const grip = document.createElement('div')
+      grip.className = 'vx-steps-grip'
+      grip.tabIndex = 0
+      grip.setAttribute('role', 'separator')
+      grip.setAttribute('aria-label', 'Resize panel')
+      grip.title = 'Drag to resize; double-click to reset'
+      this.append(bar, body, grip)
+      this.bar = bar
+
+      // Compact: only the current trace row shows, so the pinned panel stays short on small screens.
+      const toggle = bar.querySelector('.vx-steps-toggle')
+      const setCompact = on => {
+        this.classList.toggle('is-compact', on)
+        toggle.setAttribute('aria-expanded', String(!on))
+        toggle.textContent = on ? 'Show all' : 'Show less'
+      }
+      setCompact(narrow.matches)
+
+      this.prefs = { dock: DOCKS.includes(this.getAttribute('dock')) ? this.getAttribute('dock') : 'top', collapsed: false, ...store.get('vx-steps') }
+      const save = () => { store.set('vx-steps', this.prefs); this.layout() }
+      bar.addEventListener('click', e => {
+        const b = e.target.closest('button')
+        if (!b) return
+        if (b === toggle) setCompact(!this.classList.contains('is-compact'))
+        else if (b.dataset.dock) { this.prefs.dock = b.dataset.dock; save() }
+        else if (b.classList.contains('vx-steps-fold')) { this.prefs.collapsed = !this.prefs.collapsed; save() }
+        else this.go(this.index + Number(b.dataset.d))
+      })
+
+      // Resizing: the grip sits on the panel's inner edge; its distance from the docked edge is the size.
+      const measure = e => {
+        const r = this.getBoundingClientRect()
+        return { top: e.clientY - r.top, bottom: r.bottom - e.clientY, left: e.clientX - r.left, right: r.right - e.clientX }[this.dataset.dock]
+      }
+      const resize = size => {
+        const side = this.side
+        const max = side ? innerWidth * .6 : innerHeight * .85
+        this.prefs[side ? 'w' : 'h'] = Math.round(Math.max(side ? 240 : 90, Math.min(max, size)))
+        this.layout()
+      }
+      grip.addEventListener('pointerdown', e => {
+        e.preventDefault()
+        grip.setPointerCapture(e.pointerId)
+        const move = ev => resize(measure(ev))
+        const up = () => { grip.removeEventListener('pointermove', move); store.set('vx-steps', this.prefs) }
+        grip.addEventListener('pointermove', move)
+        grip.addEventListener('pointerup', up, { once: true })
+        grip.addEventListener('pointercancel', up, { once: true })
+      })
+      grip.addEventListener('dblclick', () => { delete this.prefs[this.side ? 'w' : 'h']; save() })
+      grip.addEventListener('keydown', e => {
+        const grow = { top: 'ArrowDown', bottom: 'ArrowUp', left: 'ArrowRight', right: 'ArrowLeft' }[this.dataset.dock]
+        const shrink = { top: 'ArrowUp', bottom: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' }[this.dataset.dock]
+        if (e.key !== grow && e.key !== shrink) return
+        e.preventDefault()
+        const r = this.getBoundingClientRect()
+        resize((this.side ? r.width : r.height) + (e.key === grow ? 24 : -24))
+        store.set('vx-steps', this.prefs)
+      })
+
+      this._key = e => {
+        if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return
+        if (e.target.closest && e.target.closest('input,textarea,select,[contenteditable],.vx-steps-grip')) return
+        if (e.key === 'ArrowRight') { e.preventDefault(); this.go(this.index + 1) }
+        if (e.key === 'ArrowLeft') { e.preventDefault(); this.go(this.index - 1) }
+      }
+      document.addEventListener('keydown', this._key)
+      this._layout = () => this.layout()
+      narrow.addEventListener('change', this._layout)
+      // A fixed panel is out of the flow, so the page reserves room for it: its live size goes to CSS.
+      this._observer = new ResizeObserver(() => this.reserve())
+      this._observer.observe(this)
+      this.layout()
+
+      // Deep link: #step=4 opens on that step, and stepping keeps the address current.
+      const fromHash = () => { const m = /(?:^#|&)step=(\d+)/.exec(location.hash); return m ? Number(m[1]) - 1 : null }
+      this._hash = () => { const i = fromHash(); if (i !== null && i !== this.index) this.go(i, false, true) }
+      addEventListener('hashchange', this._hash)
+      const start = fromHash()
+      this.go(start || 0, !start, true)
+    }
+
+    disconnectedCallback() {
+      document.removeEventListener('keydown', this._key)
+      narrow.removeEventListener('change', this._layout)
+      removeEventListener('hashchange', this._hash)
+      this._observer.disconnect()
+      delete root.dataset.vxDock
+    }
+
+    get side() { return this.dataset.dock === 'left' || this.dataset.dock === 'right' }
+
+    layout() {
+      const { prefs } = this
+      // Side docks need width; a narrow screen falls back to the top.
+      const dock = narrow.matches && (prefs.dock === 'left' || prefs.dock === 'right') ? 'top' : DOCKS.includes(prefs.dock) ? prefs.dock : 'top'
+      this.dataset.dock = dock
+      root.dataset.vxDock = dock
+      const size = prefs[this.side ? 'w' : 'h']
+      if (size) this.style.setProperty('--vx-size', size + 'px'); else this.style.removeProperty('--vx-size')
+      this.classList.toggle('is-collapsed', !!prefs.collapsed)
+      for (const b of this.bar.querySelectorAll('[data-dock]')) b.setAttribute('aria-pressed', String(b.dataset.dock === dock))
+      const fold = this.bar.querySelector('.vx-steps-fold')
+      fold.setAttribute('aria-expanded', String(!prefs.collapsed))
+      fold.setAttribute('aria-label', prefs.collapsed ? 'Expand panel' : 'Collapse panel')
+      fold.title = prefs.collapsed ? 'Expand panel' : 'Collapse panel'
+      this.querySelector('.vx-steps-grip').setAttribute('aria-orientation', this.side ? 'vertical' : 'horizontal')
+      this.reserve()
+    }
+
+    reserve() {
+      const r = this.getBoundingClientRect()
+      root.style.setProperty('--vx-dock-px', Math.ceil(this.side ? r.width : r.height) + 'px')
+    }
+
+    // How much of the viewport the panel covers at the top and bottom, for scrolling a focus into view.
+    insets() {
+      const r = this.getBoundingClientRect(), dock = this.dataset.dock
+      return {
+        top: dock === 'top' && getComputedStyle(this).position === 'sticky' ? Math.max(0, r.bottom) : 0,
+        bottom: dock === 'bottom' ? Math.max(0, innerHeight - r.top) : 0,
+      }
+    }
+
+    go(i, initial = false, silent = false) {
+      if (!this.steps.length) return
+      this.index = Math.max(0, Math.min(this.steps.length - 1, i))
+      const step = this.steps[this.index]
+      this.steps.forEach(s => { s.hidden = s !== step })
+      this.bar.querySelector('.vx-count').textContent = `${this.index + 1} / ${this.steps.length}`
+      this.bar.querySelector('.vx-steps-title').textContent = step.getAttribute('title') || ''
+      this.bar.querySelector('[data-d="-1"]').disabled = this.index === 0
+      this.bar.querySelector('[data-d="1"]').disabled = this.index === this.steps.length - 1
+      // replaceState, not location.hash: stepping should not fill the back-button history.
+      if (!silent) try { history.replaceState(null, '', this.index ? `#step=${this.index + 1}` : location.pathname + location.search) } catch { /* sandboxed frame */ }
+      const detail = { index: this.index + 1, step, initial }
+      for (const id of (this.getAttribute('for') || '').split(/\s+/).filter(Boolean)) {
+        const target = document.getElementById(id)
+        if (target && target.vxStep) target.vxStep(detail)
+      }
+      // Page-specific visuals can listen for this instead of implementing vxStep.
+      this.dispatchEvent(new CustomEvent('vx-step', { bubbles: true, detail }))
+    }
+  }
+
+  customElements.define('vx-code', VxCode)
+  customElements.define('vx-trace', VxTrace)
+  customElements.define('vx-steps', VxSteps)
+
+  // ---- theme: follows the system until the reader picks light or dark ----
+  {
+    const THEMES = ['auto', 'light', 'dark']
+    let theme = store.get('vx-theme')
+    if (!THEMES.includes(theme)) theme = root.dataset.theme || 'auto'
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'vx-theme'
+    const apply = () => {
+      if (theme === 'auto') delete root.dataset.theme; else root.dataset.theme = theme
+      button.textContent = `Theme: ${theme[0].toUpperCase()}${theme.slice(1)}`
+    }
+    button.addEventListener('click', () => { theme = THEMES[(THEMES.indexOf(theme) + 1) % 3]; store.set('vx-theme', theme); apply() })
+    apply()
+    const host = document.querySelector('.vx-header') || document.querySelector('.vx-page')
+    if (host) host.prepend(button)
+  }
+
+  // ---- symbol linking: point at a name to mark it everywhere - listings, notes, steps, traces ----
+  {
+    const counts = new Map()
+    const bump = name => counts.set(name, (counts.get(name) || 0) + 1)
+    for (const el of document.querySelectorAll('.vx-id')) bump(el.dataset.s)
+    const inCode = new Set(counts.keys())
+    // `code` spans in notes, steps and prose: link the names that also occur in a listing.
+    for (const code of document.querySelectorAll('code')) {
+      if (code.children.length || code.closest('.vx-codecell,pre')) continue
+      const text = code.textContent
+      let html = '', last = 0, any = false
+      for (const m of text.matchAll(IDENT)) {
+        if (!inCode.has(m[0])) continue
+        html += esc(text.slice(last, m.index)) + ident(m[0], '')
+        last = m.index + m[0].length
+        any = true
+        bump(m[0])
+      }
+      if (any) code.innerHTML = html + esc(text.slice(last))
+    }
+    // A trace column headed by a known name: the heading links, and its cells light up with it.
+    for (const trace of document.querySelectorAll('vx-trace')) {
+      trace.querySelectorAll('th').forEach((th, j) => {
+        const name = th.textContent.trim()
+        if (!inCode.has(name)) return
+        if (!th.querySelector('.vx-id')) { th.innerHTML = ident(name, ''); bump(name) }
+        trace._syms[j] = name
+        for (const tr of trace.querySelectorAll('tbody tr')) if (tr.children[j]) tr.children[j].dataset.s = name
+      })
+      if (trace._wave) { trace.drawWave(); trace.applyRow() }
+    }
+    // A name seen once has nothing to link to.
+    for (const el of document.querySelectorAll('.vx-id')) {
+      if (counts.get(el.dataset.s) < 2) { el.classList.remove('vx-id'); el.removeAttribute('data-s') }
+    }
+
+    let hover = null, pinned = null, shown = null
+    const show = () => {
+      const name = hover || pinned
+      if (name === shown) return
+      shown = name
+      for (const el of document.querySelectorAll('.is-linked')) el.classList.remove('is-linked')
+      if (name) for (const el of document.querySelectorAll(`[data-s="${CSS.escape(name)}"]`)) el.classList.add('is-linked')
+    }
+    const symbolAt = e => { const el = e.target.closest && e.target.closest('.vx-id,.vx-wave-name[data-s]'); return el ? el.dataset.s : null }
+    // While scrolling, only remember what is under the pointer; mark it once the page is still.
+    // Touch has no hover: a finger landing on a name to scroll would link it and leave it linked. Taps pin instead.
+    document.addEventListener('pointerover', e => { if (e.pointerType === 'touch') return; hover = symbolAt(e); if (!scrolling) show() })
+    scrollEnd.add(show)
+    // Click pins a name (so it works by touch and survives stepping); click elsewhere or Escape releases it.
+    document.addEventListener('click', e => {
+      const name = symbolAt(e)
+      if (name) pinned = pinned === name ? null : name
+      else if (!e.target.closest('button,a,.vx-steps-grip')) pinned = null
+      shown = undefined
+      show()
+    })
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') { pinned = null; show() } })
+    document.addEventListener('vx-step', () => { shown = undefined; requestAnimationFrame(show) })
+  }
+})()
+</script>
+<script>
+(function(){
+  var chips=[].slice.call(document.querySelectorAll('#flows [data-s]'));
+  function mark(i){
+    chips.forEach(function(c){
+      c.classList.toggle('on', c.getAttribute('data-s').split(' ').indexOf(String(i))>=0);
+    });
+  }
+  document.addEventListener('vx-step',function(e){ mark(e.detail&&e.detail.index); });
+})();
+</script>
+</body>
+</html>

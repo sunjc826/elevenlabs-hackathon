@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vivado and Yosys on the command line</title>
+<!--kit:head-->
+<style>
+.unit{display:flex;flex-direction:column;gap:22px}
+.flows{display:grid;gap:14px}
+.flow{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.flow h3{font-size:14.5px;font-weight:600;margin:0}
+.flow p{margin:0;font-size:13.5px;color:var(--muted);max-width:86ch}
+.rowwrap{overflow-x:auto;padding-bottom:4px}
+.row{display:flex;align-items:center;gap:6px;min-width:max-content;font:12.5px var(--mono)}
+.row .f{border:1px dashed var(--line);border-radius:5px;padding:5px 8px;color:var(--muted);background:var(--bg);white-space:nowrap}
+.row .p{border:1.5px solid var(--vx-teal);color:var(--vx-teal);border-radius:6px;padding:5px 9px;font-weight:600;white-space:nowrap}
+.row .ar{color:var(--muted)}
+.row .mem{border:1.5px solid var(--vx-violet);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.row .mem>small{font:600 11px var(--sans);letter-spacing:.05em;text-transform:uppercase;color:var(--vx-violet)}
+.row .mem>div{display:flex;align-items:center;gap:6px}
+.row .mem .p{border-color:var(--vx-violet);color:var(--vx-violet)}
+.row .stack{display:flex;flex-direction:column;gap:4px}
+.row .on{background:var(--accent);border-color:var(--accent);color:var(--surface)!important}
+.row .f.on{border-style:solid}
+.cmp{border-collapse:collapse;font-size:14px;width:100%;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.cmp th,.cmp td{border-bottom:1px solid var(--line);padding:9px 12px;text-align:left;vertical-align:top}
+.cmp tr:last-child td{border-bottom:0}
+.cmp th{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.cmp td:first-child{white-space:nowrap;color:var(--muted)}
+.cmpwrap{overflow-x:auto}
+</style>
+</head>
+<body>
+<main class="vx-page">
+
+<header class="vx-header">
+<h1>Vivado and Yosys on the command line</h1>
+<p>The same small design, the skid buffer in a demo wrapper, taken from Verilog to a programmed board twice: with Vivado's Tcl shell for an Artix-7, and with Yosys, nextpnr and IceStorm for the iCEBreaker. The steps correspond almost one for one. What differs is where the design lives between steps, how much each tool lets you see, and how much it will do for you. Step through the panel to walk both flows together.</p>
+</header>
+
+<section class="vx-prose">
+<h2>Two shapes of flow</h2>
+<p>Three terms used throughout. <strong>Synthesis</strong> turns Verilog into a <strong>netlist</strong>: a list of the device's own cells (lookup tables, flops) and the nets connecting them. <strong>Place and route</strong> chooses a physical location for every cell and a physical wire for every net. A <strong>bitstream</strong> is the file of configuration bits that makes the device become that circuit.</p>
+</section>
+
+<div class="flows" id="flows">
+<div class="flow">
+<h3>Vivado: one program, the design held in memory</h3>
+<div class="rowwrap"><div class="row">
+  <div class="stack"><span class="f" data-s="3">top.v  skid.v</span><span class="f" data-s="3">top.xdc</span></div><span class="ar">→</span>
+  <div class="mem"><small>one vivado process</small><div>
+    <span class="p" data-s="3">read_*</span><span class="ar">→</span><span class="p" data-s="4">synth_design</span><span class="ar">→</span><span class="p" data-s="5">opt_design</span><span class="ar">→</span><span class="p" data-s="6">place_design</span><span class="ar">→</span><span class="p" data-s="6">phys_opt_design</span><span class="ar">→</span><span class="p" data-s="6">route_design</span><span class="ar">→</span><span class="p" data-s="8">write_bitstream</span>
+  </div></div><span class="ar">→</span>
+  <div class="stack"><span class="f" data-s="8 9">top.bit</span><span class="f" data-s="7">*.rpt</span><span class="f" data-s="4 6">*.dcp (if asked)</span></div>
+</div></div>
+<p>Each step is a Tcl command that transforms the design in the program's memory. Nothing reaches the disk unless a command writes it. Stop after any step and the design is there to be questioned.</p>
+</div>
+<div class="flow">
+<h3>Open flow: separate programs, joined by files</h3>
+<div class="rowwrap"><div class="row">
+  <span class="f" data-s="3 4">top.v  skid.v</span><span class="ar">→</span><span class="p" data-s="4 5">yosys</span><span class="ar">→</span><span class="f" data-s="4 6">top.json</span><span class="ar">→</span>
+  <div class="stack"><span class="p" data-s="6">nextpnr-ice40</span><span class="f" data-s="3 6">icebreaker.pcf</span></div><span class="ar">→</span><span class="f" data-s="6 7 8">top.asc</span><span class="ar">→</span>
+  <div class="stack"><span class="p" data-s="8">icepack</span><span class="p" data-s="7">icetime</span></div><span class="ar">→</span><span class="f" data-s="8 9">top.bin</span><span class="ar">→</span><span class="p" data-s="9">iceprog</span>
+</div></div>
+<p>Each step is a program that reads a file and writes the next one. The file between two programs is the whole interface, and every one of them can be opened and read. A Makefile usually supplies the order.</p>
+</div>
+</div>
+
+<section class="vx-prose">
+<h2>Project mode, and why this page avoids it</h2>
+<p>Vivado has two ways of working. In <strong>project mode</strong>, the one the graphical interface uses, "Vivado automatically manages your design flow and data": it keeps a project file, a directory of runs, and decides what needs rebuilding. In <strong>non-project mode</strong> "you manage sources and the design process yourself"; it "discards the in-memory design after each session and writes data to disk only when you instruct it to." Both are scriptable. Non-project mode is the closer match to the open flow because the script is the whole build: every step is a line you can read, and there is no hidden state between runs. Project mode from a script looks different (<code>create_project</code>, <code>launch_runs synth_1</code>, <code>wait_on_run synth_1</code>, <code>launch_runs impl_1 -to_step write_bitstream</code>) and trades that visibility for bookkeeping.</p>
+</section>
+
+<div class="unit">
+<vx-steps for="flow where">
+<vx-step title="One design, two build scripts">
+<p>Left, a Vivado Tcl script for the Arty A7's Artix-7. Right, the shell commands for the iCEBreaker's iCE40UP5K. The table tracks where the design is after each stage; the diagram above lights up the step in each flow.</p>
+</vx-step>
+<vx-step title="Starting the tool" focus="start" row="1">
+<p>Vivado is started once and handed a script; <code>-mode tcl</code> instead of <code>-mode batch</code> gives an interactive prompt, <code>Vivado%</code>, where the same commands can be typed one at a time. The open flow has nothing to start: each command on the right is its own program.</p>
+</vx-step>
+<vx-step title="Reading the sources" focus="read" row="1">
+<p>Vivado reads the Verilog and the constraints into memory as two separate commands, before anything else. Yosys takes the Verilog files as arguments of the same command that synthesises them. Pin and clock constraints are not given to Yosys at all; they wait for place and route.</p>
+</vx-step>
+<vx-step title="Synthesis" focus="synth" row="2">
+<p><code>synth_design</code> and <code>synth_ice40</code> do the same job and both need to know the top module. Vivado also needs the exact part, because its netlist uses that device's cells. Afterwards Vivado's netlist is in memory (saved here to a checkpoint as well); the open flow's is a JSON file.</p>
+</vx-step>
+<vx-step title="Logic optimisation" focus="opt" row="2">
+<p>Vivado has a separate optimisation step between synthesis and placement. The open flow has no such program: Yosys's own <code>opt</code> passes run inside <code>synth_ice40</code>, and nextpnr does not restructure logic.</p>
+</vx-step>
+<vx-step title="Place and route" focus="pnr" row="3">
+<p>Three Vivado commands against one nextpnr run. <code>phys_opt_design</code>, the step that duplicates registers and retimes after placement, has no counterpart on the right, which is the retiming lesson's finding again. nextpnr is where the open flow finally learns the device, the package and the pin constraints.</p>
+</vx-step>
+<vx-step title="Reports" focus="rpt" row="3">
+<p>In non-project mode Vivado writes no report unless asked: "generate all reports manually using a Tcl command". nextpnr prints utilisation and timing to its log as it runs, so the open flow already has them; <code>icetime</code> is an optional second opinion from an independent timing model.</p>
+</vx-step>
+<vx-step title="The bitstream" focus="bit" row="4">
+<p>Vivado writes the bitstream from the routed design in memory. In the open flow the routed design is already on disk as readable text, <code>top.asc</code>, and <code>icepack</code> only converts it to the binary the device loads.</p>
+</vx-step>
+<vx-step title="Programming the board" focus="prog" row="5">
+<p>Vivado talks to the board through its hardware manager: a server process, a cable ("target") and a device on the cable, each opened in turn. <code>iceprog</code> writes the file to the iCEBreaker's flash chip over USB in one command, and the FPGA loads it from there.</p>
+</vx-step>
+<vx-trace id="where" caption="Where the design is after each stage">
+<script type="text/plain">
+After             | Vivado                         | Open flow
+sources read      | in memory                      | top.v, skid.v on disk
+synthesis         | in memory, out/post_synth.dcp  | top.json
+place and route   | in memory, out/post_route.dcp  | top.asc
+bitstream         | out/top.bit                    | top.bin
+programming       | in the FPGA                    | in the board's flash
+</script>
+</vx-trace>
+</vx-steps>
+
+<vx-code id="flow" lang="tcl bash" columns="code code note" heads="Vivado: build.tcl|Open flow: shell or Makefile|What corresponds">
+<script type="text/plain">
+§ #start | Start
+# run with:
+#   vivado -mode batch -source build.tcl
+# or interactively:
+#   vivado -mode tcl
+file mkdir out
+§§
+# nothing to start; each line below
+# is a separate program
+§§
+In batch mode Vivado "exits automatically after running the specified script". It leaves `vivado.log`, everything printed, and `vivado.jou`, "a journal of just the Tcl commands", in the directory it was started from.
+
+Yosys has the same two styles: `yosys -s script.ys` or `-p 'commands'` to run and exit, and plain `yosys` for a shell with the prompt `yosys>`.
+§ #read | Sources
+read_verilog { top.v skid.v }
+read_xdc top.xdc
+§§
+# (the Verilog is named on the yosys
+#  line; the constraints on the
+#  nextpnr line)
+§§
+Vivado wants everything declared first, constraints included, because synthesis itself uses the clock constraints.
+
+Yosys synthesis for iCE40 takes no timing or pin constraints; nothing in `synth_ice40` reads any.
+§ #synth | Synthesis
+synth_design -top top \
+    -part xc7a35ticsg324-1L
+write_checkpoint -force out/post_synth
+§§
+yosys -ql top.log \
+    -p 'synth_ice40 -top top -json top.json' \
+    top.v skid.v
+§§
+`-q` keeps Yosys quiet on the terminal and `-l` sends the full log to a file. `-p` gives the commands to run; `synth_ice40` is one command that runs a whole script of passes, shown further down.
+
+A Vivado checkpoint (`.dcp`) is a snapshot of the in-memory design. It is optional here; its use is that `open_checkpoint out/post_synth.dcp` in a later session resumes from this point without resynthesising.
+§ #opt | Optimise
+opt_design
+§§
+# (no separate step)
+§§
+Removes logic that drives nothing, propagates constants and merges equivalent cells across the whole netlist. Yosys does this kind of work inside synthesis.
+§ #pnr | Place and route
+place_design
+phys_opt_design
+route_design
+write_checkpoint -force out/post_route
+§§
+nextpnr-ice40 --up5k --package sg48 \
+    --json top.json \
+    --pcf icebreaker.pcf \
+    --asc top.asc
+§§
+`--up5k` and `--package sg48` are the iCEBreaker's device and package, the counterpart of Vivado's `-part`. `--pcf` is the constraints file and `--asc` the output.
+
+Vivado's three commands can each take a `-directive` naming a strategy to try harder in some direction. nextpnr's main knob is `--seed`: a different number gives a different placement, sometimes a better one.
+§ #rpt | Reports
+report_timing_summary \
+    -file out/timing.rpt
+report_utilization \
+    -file out/util.rpt
+report_drc -file out/drc.rpt
+§§
+# already in nextpnr's output; add
+#   --log pnr.log --report pnr.json
+# to keep them. A second opinion:
+icetime -d up5k -P sg48 \
+    -p icebreaker.pcf -c 12 -m \
+    -t -r top.rpt top.asc
+§§
+The timing summary is where slack, WNS and TNS from the timing lesson appear. Utilisation says how much of the device is used.
+
+`report_drc` runs design rule checks, physical and electrical rules such as conflicting I/O standards. The open flow has no separate equivalent; nextpnr stops with an error on what it cannot build.
+
+`icetime -c 12` checks against 12 MHz; `-m` makes its estimate conservative.
+§ #bit | Bitstream
+write_bitstream -force out/top.bit
+§§
+icepack top.asc top.bin
+§§
+`write_bitstream` "must be run on an Implemented Design", that is, after `route_design`.
+
+`top.asc` is a text file of configuration bits arranged by tile. `iceunpack` converts a `.bin` back to it, and `icebox_vlog` turns one into a Verilog file "that implements an equivalent circuit". Xilinx bitstreams have no such vendor tools.
+§ #prog | Program
+open_hw_manager
+connect_hw_server
+open_hw_target
+current_hw_device \
+    [lindex [get_hw_devices] 0]
+set_property PROGRAM.FILE \
+    {out/top.bit} [current_hw_device]
+program_hw_devices [current_hw_device]
+§§
+iceprog top.bin
+§§
+The Vivado sequence follows AMD's programming guide: open the manager, connect to the cable server, open the cable, pick the first device on it, tell it which file, program.
+
+`iceprog` by default will "write file contents to flash, then verify". `iceprog -S` loads the FPGA's configuration memory directly instead, where the board supports it.
+</script>
+</vx-code>
+</div>
+
+<section class="vx-prose">
+<h2>The design and its constraints</h2>
+<p>The wrapper gives the skid buffer something to do on a board: a slow source of counting bytes, a button as the downstream <code>ready</code>, and two LEDs. Its reset is the power-on counter from the reset lesson.</p>
+</section>
+
+<vx-code id="top" lang="verilog">
+<script type="text/plain">
+§ | Ports
+module top (
+    input  wire clk,
+    input  wire btn,            // 1: downstream is ready
+    output wire led_r, led_g
+);
+§§
+Four pins. The names are this design's own; the constraint files below tie them to each board.
+
+On the iCEBreaker the button and both LEDs are active low (the board file calls them `BTN_N`, `LEDR_N`, `LEDG_N`), so a build for that board would invert these three.
+§ | Reset and a slow tick
+    reg  [3:0]  por = 4'd0;
+    wire        rst = ~por[3];
+    always @(posedge clk) if (rst) por <= por + 4'd1;
+
+    reg  [23:0] div = 24'd0;
+    always @(posedge clk) div <= div + 24'd1;
+    wire        tick = (div == 24'd0);
+§§
+`rst` is high for the first eight clock edges after configuration. Both flows honour the `= 0` initial values, as the reset lesson showed.
+
+`tick` is high for one cycle in every 2^24^: a little over once a second at 12 MHz.
+§ | A sender that follows the rules
+    reg        s_valid = 1'b0;
+    reg  [7:0] word    = 8'd0;
+    wire       s_ready, m_valid;
+    wire [7:0] m_data;
+    always @(posedge clk)
+        if (s_valid & s_ready) begin
+            s_valid <= 1'b0;
+            word    <= word + 8'd1;
+        end else if (tick) s_valid <= 1'b1;
+§§
+Offers the next byte on each tick and holds it until the skid buffer takes it, as the handshake lesson requires.
+§ | The skid buffer
+    skid #(.W(8)) u_skid (
+        .clk(clk), .rst(rst),
+        .s_valid(s_valid), .s_data(word), .s_ready(s_ready),
+        .m_valid(m_valid), .m_data(m_data), .m_ready(btn)
+    );
+    assign led_r = m_valid;
+    assign led_g = m_data[0];
+endmodule
+§§
+The instance is named `u_skid`. That name is how both tools will refer to what is inside it: `u_skid/s_ready` in Vivado, `u_skid.s_ready` in Yosys once the hierarchy is flattened.
+</script>
+</vx-code>
+
+<vx-code id="cons" lang="tcl bash" columns="code code note" heads="top.xdc (Arty A7)|icebreaker.pcf|What corresponds">
+<script type="text/plain">
+§ | Clock pin and period
+set_property -dict { PACKAGE_PIN E3 \
+    IOSTANDARD LVCMOS33 } [get_ports clk]
+create_clock -name sys_clk \
+    -period 10.00 [get_ports clk]
+§§
+set_io clk 35
+set_frequency clk 12
+§§
+One line places the port on a package pin, one declares the clock. The Arty's oscillator is 100 MHz on pin E3; the iCEBreaker's is 12 MHz on pin 35.
+
+XDC is Tcl: `get_ports` is the same query command you can type at the prompt. A PCF file has two commands in total, `set_io` and `set_frequency`.
+§ | The other pins
+set_property -dict { PACKAGE_PIN D9 \
+    IOSTANDARD LVCMOS33 } [get_ports btn]
+set_property -dict { PACKAGE_PIN H5 \
+    IOSTANDARD LVCMOS33 } [get_ports led_r]
+set_property -dict { PACKAGE_PIN J5 \
+    IOSTANDARD LVCMOS33 } [get_ports led_g]
+§§
+set_io btn   10
+set_io led_r 11
+set_io led_g 37
+§§
+Vivado also needs each pin's electrical standard, here 3.3 V CMOS. On the iCE40 that is fixed by the voltage supplied to the pin's bank, so the file has nothing to say.
+
+The pin numbers are from each board's published constraint file: Digilent's `Arty-A7-35-Master.xdc` and the iCEBreaker examples' `icebreaker.pcf`.
+</script>
+</vx-code>
+
+<section class="vx-prose">
+<h2>Asking the tool about the design</h2>
+<p>Both tools have an interactive shell in which the design can be queried between steps. This is the quickest way to make "net", "load" and "fan-out" concrete: load the synthesised design and ask what one net drives. The net here is the skid buffer's <code>s_ready</code>, which the skid buffer lesson said goes to the enable of every flop in <code>skid_data</code> and to the output multiplexer.</p>
+</section>
+
+<vx-code id="ask" lang="tcl bash" columns="code code note" heads="Vivado Tcl shell|Yosys shell|What it shows">
+<script type="text/plain">
+§ | Get to a synthesised design
+vivado -mode tcl
+Vivado% open_checkpoint out/post_synth.dcp
+§§
+yosys top.v skid.v
+yosys> synth_ice40 -top top
+§§
+Vivado reopens the snapshot. Yosys has no checkpoint to open, so the usual way in is to rerun synthesis, which takes about a second for a design this size. (`read_json top.json` also loads the saved netlist.)
+§ | Count the cells by type
+Vivado% report_utilization
+Vivado% llength [get_cells -hier \
+            -filter {REF_NAME == FDRE}]
+§§
+yosys> stat
+yosys> select -count t:SB_DFFE
+§§
+`get_cells -hier` returns every cell at every level of hierarchy; `-filter` keeps those whose type (`REF_NAME`) is the flop `FDRE`; `llength` is plain Tcl for "how many".
+
+In Yosys `t:` selects cells by type and `select -count` prints how many are selected.
+§ | The loads of one net
+Vivado% get_pins -leaf \
+    -of_objects [get_nets u_skid/s_ready] \
+    -filter {DIRECTION == IN}
+Vivado% get_property FLAT_PIN_COUNT \
+    [get_nets u_skid/s_ready]
+§§
+yosys> select -list w:u_skid.s_ready %co
+§§
+Vivado: the input pins of primitive cells on the net, which are its loads. One line per pin, such as `u_skid/skid_data_reg[0]/CE`. `FLAT_PIN_COUNT` is the net's total pin count, loads plus driver; AMD's analysis guide names it as the property "to check fanout directly".
+
+Yosys: `w:` selects the wire by name and `%co` extends the selection to the cells that take it as an input. The list shows the wire and each load cell.
+§ | The widest nets in the design
+Vivado% report_high_fanout_nets \
+    -max_nets 5 -timing
+§§
+yosys> ltp
+§§
+Vivado has a report for exactly this; `-timing` adds the worst slack through each net.
+
+Yosys has no fan-out report as such. `ltp` prints the "longest topological path", the chain with the most cells between flops, counted in cells because Yosys knows no delays. It is a rough stand-in for a critical path before place and route.
+§ | Look at the netlist
+Vivado% write_verilog -force \
+    -mode funcsim out/top_netlist.v
+Vivado% start_gui
+§§
+yosys> write_verilog -noattr top_netlist.v
+yosys> show u_skid
+§§
+Both will write the synthesised netlist back out as Verilog made of device cells, which is the plainest way to see what your code became.
+
+For a picture, Vivado's schematic viewer needs the graphical interface (`start_gui` opens it on the design already in memory). Yosys's `show` draws the selected module with Graphviz; run it before flattening, for instance after `prep -top top`, so `u_skid` is still a module.
+§ | Help
+Vivado% help synth_design
+Vivado% help -category timing
+§§
+yosys> help synth_ice40
+yosys> help select
+§§
+Both shells document every command from inside. `help synth_ice40` prints the full list of passes it runs, which is the next listing.
+</script>
+</vx-code>
+
+<section class="vx-prose">
+<h2>What synthesis consists of</h2>
+<p>Here the two tools differ most in character. Yosys is a collection of small passes, and <code>synth_ice40</code> is a script of them that <code>help synth_ice40</code> prints in full. Any pass can be run alone, and <code>synth_ice40 -run begin:map_luts</code> stops part-way so you can inspect the result. Vivado's <code>synth_design</code> is a single command with options; its log names its phases but they are not separate commands.</p>
+</section>
+
+<vx-code id="passes" lang="bash">
+<script type="text/plain">
+§ | Read and elaborate
+begin:
+    read_verilog -D ICE40_HX -lib -specify -DTIMING=1 +/ice40/cells_sim.v
+    hierarchy -check -top top
+    proc
+§§
+Loads the library of iCE40 cells, checks that every instantiated module exists, and converts each `always` block into multiplexers and flops (`proc`).
+
+Vivado's log calls this stage "RTL Elaboration". `synth_design -rtl` stops there and opens that view.
+§ | Flatten
+flatten:
+    flatten
+§§
+Dissolves the module hierarchy into one flat netlist, so `u_skid`'s wires become `u_skid.s_ready` and so on. `-noflatten` keeps the hierarchy.
+
+Vivado's counterpart is an option, `-flatten_hierarchy`, whose default `rebuilt` flattens for optimisation and then restores the original hierarchy's names.
+§ | Technology-independent optimisation
+coarse:
+    opt_expr; opt_clean; opt -nodffe -nosdff
+    fsm; opt; wreduce; peepopt; share
+    alumacc; memory -nomap
+§§
+Simplifies expressions, finds and re-encodes state machines (`fsm`), trims unused bits (`wreduce`), shares arithmetic, and collects memories. Nothing here is specific to the iCE40 yet.
+
+Vivado's log: "Cross Boundary and Area Optimization" and "Timing Optimization".
+§ | Map to the device's cells
+map_ram:    memory_libmap ...          # block RAM, SPRAM
+map_gates:  techmap ...; ice40_opt    # adders to carry cells
+map_ffs:    dfflegalize ...; techmap -map +/ice40/ff_map.v
+map_luts:   abc9 ...; opt_lut -tech ice40
+map_cells:  techmap -map +/ice40/cells_map.v; clean
+§§
+Each kind of logic is mapped in turn: memories to block RAM, arithmetic to carry chains, flops to the `SB_DFF*` family (the reset lesson's `dfflegalize` is here), and everything left to four-input lookup tables by the ABC tool.
+
+Vivado's log: "Technology Mapping". Its targets are LUTs of up to six inputs, `FDRE`-family flops and `CARRY4` cells.
+§ | Check and write
+check:
+    hierarchy -check; stat; check -noinit
+json:
+    write_json top.json
+§§
+Prints the cell statistics and writes the netlist. The `stat` output is the first thing to read in `top.log`.
+
+Vivado ends synthesis with a table headed "Report Cell Usage".
+</script>
+</vx-code>
+
+<section class="vx-prose">
+<h2>Reading what comes out</h2>
+<p>The layouts below are real: the Vivado headers are from a published Vivado 2024.2 report, the open-flow formats from the tools' source and public logs. The numbers are made up to suit this design, because neither flow was run for this page.</p>
+</section>
+
+<vx-code id="out" lang="bash bash" columns="code code note" heads="Vivado|Open flow|How to read it">
+<script type="text/plain">
+§ | Cells after synthesis
+Report Cell Usage:
++------+-------+------+
+|      |Cell   |Count |
++------+-------+------+
+|1     |CARRY4 |     9|
+|2     |LUT2   |    10|
+|3     |LUT3   |    11|
+|4     |LUT6   |     5|
+|5     |FDRE   |    45|
+|6     |FDSE   |     1|
++------+-------+------+
+§§
+=== top ===
+
+        +----------Local Count, excluding submodules.
+        |
+      130 cells
+       32   SB_CARRY
+       24   SB_DFF
+       21   SB_DFFE
+        1   SB_DFFESS
+       52   SB_LUT4
+§§
+Both list the device cells the design became; either way there are 46 flops, which is what `top` and `skid` declare. The flops are recognisable from the reset lesson: `FDRE` and `SB_DFFE` for the enabled data registers, one set-type flop for `s_ready`, which resets to 1.
+
+Yosys from version 0.57 prints counts first, as here. Older versions print "Number of cells:" with the count on the right; both are in circulation.
+§ | Utilisation after place and route
+|    Site Type    | Used | Fixed | Prohibited | Available | Util% |
+| Slice LUTs*     |   26 |     0 |          0 |     20800 |  0.13 |
+|   LUT as Logic  |   26 |     0 |          0 |     20800 |  0.13 |
+| Slice Registers |   46 |     0 |          0 |     41600 |  0.11 |
+§§
+Info: Device utilisation:
+Info: 	         ICESTORM_LC:      64/   5280     1%
+Info: 	        ICESTORM_RAM:       0/     30     0%
+Info: 	               SB_IO:       4/     96     4%
+Info: 	               SB_GB:       1/      8    12%
+Info: 	        ICESTORM_DSP:       0/      8     0%
+§§
+Used against available for each kind of resource. `ICESTORM_LC` is a logic cell: one LUT with its optional flop and carry. `SB_GB` is a global buffer; the one in use here carries the clock.
+
+The 5280 logic cells against the Artix-7's 20800 six-input LUTs is the scale difference between the two boards.
+§ | Timing
+    WNS(ns)      TNS(ns)  TNS Failing Endpoints  TNS Total Endpoints      WHS(ns)      THS(ns) ...
+      6.412        0.000                      0                   46        0.121        0.000 ...
+
+All user specified timing constraints are met.
+§§
+Info: Max frequency for clock 'clk$SB_IO_IN_$glb_clk': 142.37 MHz (PASS at 12.00 MHz)
+§§
+The same fact stated two ways, as the timing lesson explained. Vivado reports slack against your period: WNS 6.412 ns of a 10 ns period means the worst path takes about 3.6 ns. nextpnr reports the fastest clock the worst path allows and compares it with the target.
+
+Vivado's line also carries hold (WHS, THS). nextpnr reports hold only when it is violated.
+
+The odd clock name is nextpnr's: the net after the input pad and the global buffer it inserted.
+</script>
+</vx-code>
+
+<section class="vx-prose">
+<h2>Simulating before building</h2>
+</section>
+
+<vx-code id="simc" lang="bash bash" columns="code code note" heads="Vivado simulator|Icarus Verilog and Verilator|What corresponds">
+<script type="text/plain">
+§ | Compile, elaborate, run
+xvlog skid.v top.v tb.v
+xelab -debug typical tb -s tb_sim
+xsim tb_sim -R
+§§
+iverilog -g2012 -o tb.vvp tb.v top.v skid.v
+vvp tb.vvp
+§§
+Vivado's simulator is three programs run from the ordinary shell, not Tcl commands: compile each file, link ("elaborate") the testbench into a named snapshot, run it. `-R` runs to the end and quits.
+
+Icarus compiles and links in one step and `vvp` runs the result. `-g2012` enables SystemVerilog syntax. For waveforms the testbench calls `$dumpfile` and `$dumpvars`, and GTKWave opens the file.
+§ | A faster simulator and a linter
+# (xsim is the one simulator)
+§§
+verilator --lint-only -Wall skid.v
+verilator --binary -j 0 --trace-vcd tb.sv top.v skid.v
+§§
+Verilator compiles Verilog to C++ and is much faster on long runs. `--lint-only -Wall` is worth running on every file whichever flow you build with: it reports width mismatches and unused signals that both synthesis tools accept silently.
+
+`--binary` needs Verilator 5.002 or later. `--trace-vcd` is the current spelling; older versions call it `--trace`.
+</script>
+</vx-code>
+
+<section class="vx-prose">
+<h2>Honest differences</h2>
+</section>
+
+<div class="cmpwrap">
+<table class="cmp">
+<thead><tr><th></th><th>Vivado</th><th>Yosys + nextpnr + IceStorm</th></tr></thead>
+<tbody>
+<tr><td>Devices</td><td>AMD parts only: 7-series, UltraScale, UltraScale+, Versal.</td><td>nextpnr's stable targets are Lattice iCE40, ECP5 and Nexus, Gowin, GateMate and NanoXplore. Yosys has a <code>synth_xilinx</code>, and nextpnr lists Xilinx 7-series only as experimental.</td></tr>
+<tr><td>Constraints</td><td>The full XDC language of the constraints lesson: exceptions, generated clocks, I/O delays, bus skew.</td><td>Pins and clock frequencies. Nothing else, as that lesson's table showed.</td></tr>
+<tr><td>Timing-driven optimisation</td><td>Every step from synthesis on works against the constraints. Retiming, register duplication and physical optimisation are built in.</td><td>Synthesis is not timing-driven for iCE40. nextpnr places and routes to the target frequency. No retiming, no automatic duplication: the retiming lesson's "by hand" column.</td></tr>
+<tr><td>Seeing inside</td><td>Query commands and reports on an in-memory design; intermediate forms are checkpoints only Vivado reads. The bitstream format is not documented.</td><td>Every intermediate is a readable file (JSON netlist, text bitstream), every synthesis pass can be run alone, and the tools' source is the documentation of last resort.</td></tr>
+<tr><td>Supplied blocks</td><td>A large catalogue of IP: memory interfaces, transceivers, the AXI infrastructure and XPM macros used in earlier lessons.</td><td>None. You write or borrow everything, and instantiate device primitives such as <code>SB_PLL40_PAD</code> yourself.</td></tr>
+<tr><td>Simulation</td><td><code>xsim</code>, included, with vendor models of every primitive and IP block.</td><td>Icarus or Verilator, separate projects. Yosys ships simulation models of the iCE40 cells for post-synthesis runs.</td></tr>
+<tr><td>Licence and cost</td><td>Proprietary. From the 2026.1 release a licence file is required to start it; the BASIC tier, covering all 7-series and the smaller UltraScale+ parts, is "$0" with free annual renewal.</td><td>Open source under the ISC licence (IceStorm says "most of" it is). Nothing to register.</td></tr>
+<tr><td>Speed of a small build</td><td>Minutes, much of it start-up and fixed overhead, for a design this size.</td><td>Seconds. This is from general experience, not measured for this page.</td></tr>
+<tr><td>Reproducibility</td><td>The documentation checked makes no general promise. It does say the router's <code>-ultrathreads</code> option trades "repeatability" for speed, which implies the default is repeatable.</td><td>nextpnr's random seed is a fixed constant unless <code>--seed</code> or <code>--randomize-seed</code> is given. The tools can be built from source at a pinned version.</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="vx-cards">
+<h2>What carries over between them</h2>
+<div><h3>The stages are the same</h3><p>Read, synthesise, place, route, report, write, program. Knowing one flow's stage tells you what to look for in the other, even when it is hidden inside a bigger command.</p></div>
+<div><h3>The questions are the same</h3><p>How many cells of which kind, what does this net drive, what is the worst path and how much slack has it. Each tool can answer, by a query in Vivado and by a selection or a log line in the open flow.</p></div>
+<div><h3>A script is the build</h3><p>A <code>build.tcl</code> in non-project mode and a Makefile are the same idea: the complete recipe in a file under version control, runnable without a mouse. Start there in both.</p></div>
+</div>
+
+<div class="vx-cards">
+<h2>Habits worth having in both</h2>
+<div><h3>Read the cell counts after synthesis</h3><p>A register you expected in a block RAM or DSP cell showing up as hundreds of flops is visible here first, before place and route makes it a timing problem.</p></div>
+<div><h3>Keep the log</h3><p><code>vivado.log</code>, and <code>yosys -l</code> with <code>nextpnr-ice40 --log</code>. Warnings about undriven wires, inferred latches and unconstrained clocks are in there and nowhere else.</p></div>
+<div><h3>Use the shell to learn</h3><p>When a report surprises you, open the design interactively and ask about the one net or cell. Five minutes at <code>Vivado%</code> or <code>yosys&gt;</code> teaches more than rereading the report.</p></div>
+</div>
+
+<section class="vx-prose">
+<p><strong>What was checked.</strong> None of these tools is installed on the machine this page was written on, so no command here was run. Every Yosys, nextpnr, icepack, iceprog and icetime option, the <code>synth_ice40</code> pass list, the PCF pin numbers and the output formats were read from the projects' current source and the iCEBreaker examples. Every Vivado command and option was read from AMD's current guides (UG835, UG892, UG894, UG900, UG906, UG908, UG973), and the report headers from a publicly posted Vivado 2024.2 report. Not confirmed: the part string <code>xc7a35ticsg324-1L</code> in exactly that spelling (Digilent's data sheet gives it in capitals; the board is now marked retired); that flattened names take the form <code>u_skid.s_ready</code> and that <code>FDRE</code>, <code>SB_DFFE</code> and <code>SB_DFFESS</code> are the cells this design maps to, which are expectations from the earlier lessons; that <code>yosys</code> given only Verilog files stays in its shell, which was inferred from its source; the Vivado launcher's <code>-nolog</code> and <code>-nojournal</code> switches, which the guides do not list and this page does not use; <code>help -category</code>; the build-time comparison. All numbers in the sample outputs are invented.</p>
+</section>
+
+</main>
+<!--kit:script-->
+<script>
+(function(){
+  var chips=[].slice.call(document.querySelectorAll('#flows [data-s]'));
+  function mark(i){
+    chips.forEach(function(c){
+      c.classList.toggle('on', c.getAttribute('data-s').split(' ').indexOf(String(i))>=0);
+    });
+  }
+  document.addEventListener('vx-step',function(e){ mark(e.detail&&e.detail.index); });
+})();
+</script>
+</body>
+</html>

@@ -125,11 +125,13 @@ reset | 0    | 000   | 0
 
 The first line is the header; cells are separated by `|`. `row` is the 1-based data row; without it the whole table shows plainly.
 
-Every trace has a Waveform/Table button. The waveform is drawn from the same table: one slot per row, one lane per column after the first. A column holding only `0` and `1` is a level line; any other column is a bus with one box per run of equal values. The current row is banded and later slots are dimmed.
+Every trace has a Table / Waveform / Both switch; Both puts the two side by side (the waveform drops below the table when the space is too narrow). The waveform is drawn from the same table: one slot per row, one lane per column after the first. A column holding only `0` and `1` is a level line; any other column is a bus with one box per run of equal values. The current row is banded and later slots are dimmed.
+
+A table row and its waveform slot are linked. Pointing at either marks both. A tap or click on either goes to the step whose `row` is that row when the trace is driven by a `<vx-steps>`; where no step has that row (or the trace stands alone) it pins the row instead, outlined in both views and scrolled into view, until it is tapped again or the step changes.
 
 | Attribute | Meaning |
 |---|---|
-| `view` | `wave` opens on the waveform; default `table`. |
+| `view` | `wave` opens on the waveform, `both` on the table and waveform side by side; default `table`. |
 | `clock` | A name, e.g. `clock="wclk"`: adds a clock lane with one period per row, rising at the start of each slot. Use it when each row is the state after one rising edge. |
 
 ## Not in the kit yet

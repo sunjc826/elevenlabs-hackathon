@@ -179,8 +179,20 @@ vx-step p:last-child{margin:0}
 vx-trace table{border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
 .vx-trace-top{display:flex;align-items:flex-end;gap:12px;margin-bottom:4px}
 .vx-trace-caption{font-size:12.5px;color:var(--muted)}
-.vx-trace-view{margin-left:auto;flex:none;font:inherit;font-size:12px;height:22px;padding:0 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--muted);cursor:pointer}
-.vx-trace-view:hover{border-color:var(--accent);color:var(--accent)}
+.vx-trace-modes{margin-left:auto;flex:none;display:flex}
+.vx-trace-view{font:inherit;font-size:12px;height:22px;padding:0 8px;border:1px solid var(--line);background:var(--bg);color:var(--muted);cursor:pointer}
+.vx-trace-view+.vx-trace-view{margin-left:-1px}
+.vx-trace-view:first-child{border-radius:6px 0 0 6px}
+.vx-trace-view:last-child{border-radius:0 6px 6px 0}
+.vx-trace-view:hover,.vx-trace-view[aria-pressed="true"]{position:relative;border-color:var(--accent);color:var(--accent)}
+.vx-trace-view[aria-pressed="true"]{font-weight:600}
+/* Side by side while there is room; the waveform drops below the table when there is not. */
+.vx-trace-views{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px 28px}
+.vx-trace-views>.vx-trace-wrap{min-width:0;max-width:100%}
+vx-trace[data-view="both"] .vx-trace-wave{flex:1 1 300px}
+vx-trace tbody tr,.vx-wave{cursor:pointer;-webkit-tap-highlight-color:transparent}
+vx-trace tr.is-hot td{background:var(--hover)}
+vx-trace tr.is-picked td{background:var(--hover);box-shadow:inset 0 1px var(--accent),inset 0 -1px var(--accent)}
 vx-trace th,vx-trace td{padding:3px 14px 3px 0;text-align:left;white-space:nowrap}
 vx-trace th{font-size:11.5px;font-weight:600;letter-spacing:.05em;color:var(--muted);border-bottom:1px solid var(--line)}
 vx-trace td{font-family:var(--mono);transition:opacity .15s}
@@ -200,6 +212,8 @@ vx-trace tr.is-current td.is-changed{color:var(--accent)}
 .vx-wave-clk{stroke:var(--muted)}
 .vx-wave-bus{fill:var(--code);stroke:var(--ink);stroke-width:1.2;stroke-linejoin:round}
 .vx-wave-now{fill:var(--accent);opacity:.14}
+.vx-wave-hot{fill:var(--ink);opacity:.07}
+.vx-wave-pick{fill:none;stroke:var(--accent);stroke-width:1.5}
 /* VS Code Light+ / Dark+ token colours used on this page */
 .vx-l .t1{--l:#af00db;--d:#c586c0;}
 .vx-l .t2{--l:#0000ff;--d:#569cd6;}
@@ -803,7 +817,10 @@ The UP5K's large single-port RAMs are the exception. The data sheet: "There is n
   }
 
   // ---- <vx-trace>: a table of values, one row per moment; the current row is marked ----
-  // view="wave" draws the same table as a timing diagram: one lane per column, one slot per row.
+  // view="wave" draws the same table as a timing diagram: one lane per column, one slot per row;
+  // view="both" puts the two side by side. A row and its waveform slot are one thing: pointing at
+  // either marks both, and a tap goes to the step that shows it (or, with no such step, pins it).
+  const VIEWS = { table: 'Table', wave: 'Waveform', both: 'Both' }
   let traceCount = 0
   const plain = s => s.replace(/[`*^]/g, '')
   class VxTrace extends HTMLElement {
@@ -818,26 +835,81 @@ The UP5K's large single-port RAMs are the exception. The data sheet: "There is n
       this._body = body
       this._syms = []
       const caption = this.getAttribute('caption')
-      this.innerHTML = `<div class="vx-trace-top">${caption ? `<div class="vx-trace-caption">${inline(caption)}</div>` : ''}<button type="button" class="vx-trace-view"></button></div>`
-        + '<div class="vx-trace-wrap vx-trace-table"><table>'
+      this.innerHTML = `<div class="vx-trace-top">${caption ? `<div class="vx-trace-caption">${inline(caption)}</div>` : ''}<span class="vx-trace-modes" role="group" aria-label="Show as">${Object.entries(VIEWS).map(([v, label]) => `<button type="button" class="vx-trace-view" data-view="${v}">${label}</button>`).join('')}</span></div>`
+        + '<div class="vx-trace-views"><div class="vx-trace-wrap vx-trace-table"><table>'
         + `<thead><tr>${head.map(h => `<th scope="col">${inline(h)}</th>`).join('')}</tr></thead><tbody>`
         + body.map((r, i) => `<tr>${r.map((c, j) => `<td${i && j && body[i - 1][j] !== c ? ' class="is-changed"' : ''}>${inline(c)}</td>`).join('')}</tr>`).join('')
-        + '</tbody></table></div><div class="vx-trace-wrap vx-trace-wave" hidden></div>'
-      this.querySelector('.vx-trace-view').addEventListener('click', () => {
-        this.setAttribute('view', this.getAttribute('view') === 'wave' ? 'table' : 'wave')
+        + '</tbody></table></div><div class="vx-trace-wrap vx-trace-wave" hidden></div></div>'
+      this.querySelector('.vx-trace-modes').addEventListener('click', e => {
+        const b = e.target.closest('button')
+        if (b) this.setAttribute('view', b.dataset.view)
       })
+      // Which data row (1-based) an event is over: a table row, or a slot of the waveform.
+      const rowAt = e => {
+        const tr = e.target.closest('tbody tr')
+        if (tr) return tr.sectionRowIndex + 1
+        const svg = e.target.closest('.vx-wave')
+        if (!svg || !this._wave) return 0
+        const i = Math.floor((e.clientX - svg.getBoundingClientRect().left - this._wave.gutter) / this._wave.cw)
+        return i >= 0 && i < this._body.length ? i + 1 : 0
+      }
+      this.addEventListener('click', e => {
+        const row = rowAt(e)
+        if (!row) return
+        // Driven by a stepper that has a step for this row: go there. Otherwise pin the row; a second tap releases it.
+        for (const steps of document.querySelectorAll('vx-steps')) {
+          if (!this.id || !(steps.getAttribute('for') || '').split(/\s+/).includes(this.id) || !steps.steps) continue
+          const i = steps.steps.findIndex(st => Number(st.getAttribute('row')) === row)
+          if (i >= 0) { this._pick = 0; steps.go(i); return }
+        }
+        this._pick = this._pick === row ? 0 : row
+        this.mark(e.target.closest('tbody') ? 'wave' : 'table')
+      })
+      // Touch has no hover; there a tap does the marking.
+      this.addEventListener('pointermove', e => {
+        if (e.pointerType === 'touch') return
+        const row = rowAt(e)
+        if (row !== this._hot) { this._hot = row; this.mark() }
+      })
+      this.addEventListener('pointerleave', () => { if (this._hot) { this._hot = 0; this.mark() } })
       this.applyView()
     }
 
+    get view() { const v = this.getAttribute('view'); return v in VIEWS ? v : 'table' }
+
     applyView() {
-      const wave = this.getAttribute('view') === 'wave'
-      this.querySelector('.vx-trace-table').hidden = wave
-      this.querySelector('.vx-trace-wave').hidden = !wave
-      const button = this.querySelector('.vx-trace-view')
-      button.textContent = wave ? 'Table' : 'Waveform'
-      button.setAttribute('aria-label', wave ? 'Show as table' : 'Show as waveform')
-      if (wave && !this._wave) this.drawWave()
+      const view = this.view
+      this.dataset.view = view
+      this.querySelector('.vx-trace-table').hidden = view === 'wave'
+      this.querySelector('.vx-trace-wave').hidden = view === 'table'
+      for (const b of this.querySelectorAll('.vx-trace-view')) b.setAttribute('aria-pressed', String(b.dataset.view === view))
+      if (view !== 'table' && !this._wave) this.drawWave()
       this.applyRow()
+    }
+
+    // Marks the pinned and pointed-at rows in the table and on the waveform. reveal names the view to scroll
+    // the pinned row into sight in: the one that was not tapped.
+    mark(reveal) {
+      const pick = this._pick || 0, hot = this._hot || 0
+      this.querySelectorAll('tbody tr').forEach((tr, i) => {
+        tr.classList.toggle('is-picked', pick === i + 1)
+        tr.classList.toggle('is-hot', hot === i + 1)
+      })
+      if (reveal === 'table' && pick && this.view !== 'wave') this.querySelector('tbody').rows[pick - 1].scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      if (!this._wave || this.view === 'table') return
+      const { gutter, cw } = this._wave
+      for (const [cls, row] of [['.vx-wave-pick', pick], ['.vx-wave-hot', hot]]) {
+        const rect = this.querySelector(cls)
+        rect.setAttribute('visibility', row ? 'visible' : 'hidden')
+        if (row) rect.setAttribute('x', gutter + (row - 1) * cw)
+      }
+      if (reveal === 'wave' && pick) this.showSlot(pick)
+    }
+
+    showSlot(row) {
+      const { gutter, cw } = this._wave
+      const wrap = this.querySelector('.vx-trace-wave'), x = gutter + (row - 1) * cw
+      if (x - gutter < wrap.scrollLeft || x + cw > wrap.scrollLeft + wrap.clientWidth) wrap.scrollLeft = x - gutter
     }
 
     // Columns holding only 0 and 1 become a level line; anything else becomes a bus,
@@ -883,8 +955,8 @@ The UP5K's large single-port RAMs are the exception. The data sheet: "There is n
       // The mask dims everything after the current row without knowing the colour behind it.
       this.querySelector('.vx-trace-wave').innerHTML = `<svg class="vx-wave" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Waveform of the same values">`
         + `<mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#fff"/><rect class="vx-wave-future" y="0" height="${H}" width="0" fill="#000" fill-opacity=".7"/></mask>`
-        + `<rect class="vx-wave-now" y="0" height="${H}" width="${cw}" visibility="hidden"/><path class="vx-wave-grid" d="${grid}"/>${names}`
-        + `<g mask="url(#${id})">${labels}${signals}</g></svg>`
+        + `<rect class="vx-wave-now" y="0" height="${H}" width="${cw}" visibility="hidden"/><rect class="vx-wave-hot" y="0" height="${H}" width="${cw}" visibility="hidden"/><path class="vx-wave-grid" d="${grid}"/>${names}`
+        + `<g mask="url(#${id})">${labels}${signals}</g><rect class="vx-wave-pick" y="1" height="${H - 2}" width="${cw}" rx="3" visibility="hidden"/></svg>`
       this._wave = { gutter, cw, W }
     }
 
@@ -894,19 +966,20 @@ The UP5K's large single-port RAMs are the exception. The data sheet: "There is n
         tr.classList.toggle('is-current', row === i + 1)
         tr.classList.toggle('is-future', row > 0 && i + 1 > row)
       })
-      if (!this._wave || this.getAttribute('view') !== 'wave') return
+      this.mark()
+      if (!this._wave || this.view === 'table') return
       const { gutter, cw, W } = this._wave
       const now = this.querySelector('.vx-wave-now'), future = this.querySelector('.vx-wave-future')
       now.setAttribute('visibility', row ? 'visible' : 'hidden')
       now.setAttribute('x', gutter + (row - 1) * cw)
       future.setAttribute('x', row ? gutter + row * cw : W)
       future.setAttribute('width', row ? Math.max(0, W - gutter - row * cw) : 0)
-      const wrap = this.querySelector('.vx-trace-wave'), x = gutter + (row - 1) * cw
-      if (row && (x - gutter < wrap.scrollLeft || x + cw > wrap.scrollLeft + wrap.clientWidth)) wrap.scrollLeft = x - gutter
+      if (row) this.showSlot(row)
     }
 
     vxStep({ step }) {
       const row = step.getAttribute('row')
+      this._pick = 0
       if (row) this.setAttribute('row', row); else this.removeAttribute('row')
     }
   }
