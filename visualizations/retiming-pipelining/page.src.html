@@ -210,7 +210,7 @@ Cycle | a, b | c    | p  | c_d  | Misaligned y | Aligned y
 §legend fwd teal Forward: valid and data
 §legend back magenta Backward: ready
 §legend - - Structural
-§ fwd | Valid travels with the data
+§ fwd @src/mac_free.v | Valid travels with the data
     always @(posedge clk) begin
         p <= a * b;
         q <= c * d;
@@ -226,19 +226,26 @@ Two data stages, so two valid flops: `v1` says whether `p` and `q` hold a real w
 Only the valid bits are reset. The data registers need no reset, because nothing looks at them while valid is 0. This saves routing and, as you will see below, leaves the tool free to retime them.
 
 This version cannot be stalled. It is correct only if the consumer always accepts.
-§ back | A bare enable: correct, and slow
+§ back @src/mac_stall.v | A bare enable: correct, and slow
+§change The same two blocks, each now gated by `en`
     wire en = out_ready | ~out_valid;
     assign in_ready = en;
 
     always @(posedge clk) if (en) begin
-        p <= a * b;   q <= c * d;   v1        <= in_valid;
-        y <= p + q;                 out_valid <= v1;
+        p <= a * b;
+        q <= c * d;
+        y <= p + q;
     end
+
+    always @(posedge clk)
+        if (rst)     {out_valid, v1} <= 2'b00;
+        else if (en) {out_valid, v1} <= {v1, in_valid};
 §§
 To accept backpressure, freeze the whole pipeline unless the output word is being taken or is empty.
 
 It works, but look at `en` with lesson 1's eyes. It starts at `out_ready`, an input from another module, and ends at the clock enable of every flop in every stage: 99 loads here, and at `in_ready` on its way upstream. Each stage added lengthens and loads this one path.
-§ back | Register ready at the boundary
+§ back @src/mac_skid.v | Register ready at the boundary
+§change Added in front of the two blocks; only the `en` line changes
     skid #(.W(33)) u_out (
         .clk(clk), .rst(rst),
         .s_valid(out_valid), .s_data(y),      .s_ready(y_ready),

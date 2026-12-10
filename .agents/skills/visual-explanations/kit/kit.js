@@ -27,11 +27,14 @@
     for (const line of clean(raw).split('\n')) {
       if ((m = line.match(/^§legend\s+(\S+)\s+(\S+)\s+(.*)$/))) legend.push({ key: m[1], hue: m[2], label: m[3] })
       else if (line.trim() === '§§') { if (cur) cur.cells.push([]) }
+      else if ((m = line.match(/^§change\s+(.*)$/))) { if (cur) cur.change = m[1].trim() }
       else if ((m = line.match(/^§(?:\s+(.*))?$/))) {
         const [left, ...tag] = (m[1] || '').split('|')
-        cur = { cat: '', id: '', tag: tag.join('|').trim(), cells: [[]] }
+        cur = { cat: '', id: '', src: '', change: '', tag: tag.join('|').trim(), cells: [[]] }
         for (const word of left.trim().split(/\s+/).filter(Boolean)) {
-          if (word[0] === '#') cur.id = word.slice(1); else if (word !== '-') cur.cat = word
+          if (word[0] === '#') cur.id = word.slice(1)
+          else if (word[0] === '@') cur.src = word.slice(1)
+          else if (word !== '-') cur.cat = word
         }
         chunks.push(cur)
       } else if (cur) cur.cells[cur.cells.length - 1].push(line)
@@ -154,6 +157,14 @@
       let tokens = []
       const holder = this.querySelector(':scope > script[data-vx-tokens]')
       if (holder) try { tokens = JSON.parse(holder.textContent).cols || [] } catch { /* fall back */ }
+      // Backing files, checked and embedded by assemble.mjs: the full text of each file a chunk names
+      // with @path, and for each such chunk the file line every one of its lines sits on.
+      let backing = { files: {}, chunks: {} }
+      const kept = this.querySelector(':scope > script[data-vx-sources]')
+      if (kept) try { backing = JSON.parse(kept.textContent) } catch { /* no full views */ }
+      this._backing = backing
+      this._lang = langs[0] || ''
+      this._extra = extra
       const extraSet = new Set((extra || '').split(/\s+/).filter(Boolean))
       const cursors = []
       const hueOf = cat => (legend.find(l => l.key === cat) || { hue: cat }).hue
@@ -177,7 +188,12 @@
               : highlight(lines.join('\n'), langs[Math.min(codeIndex, langs.length - 1)] || '', extra)
             cursors[codeIndex] = at + lines.length
             codeIndex++
-            html += `<div class="vx-cell vx-codecell" data-col="${codeIndex}">${rendered.map((l, k) => `<span class="vx-l" data-n="${counters[i]++}" data-k="${k + 1}">${l}</span>`).join('')}</div>`
+            // A chunk backed by a file shows that file's line numbers, and can open the file around itself.
+            const back = codeIndex === 1 && backing.chunks[n + 1]
+            const bar = codeIndex === 1 && (chunk.change || back)
+              ? `<div class="vx-codebar">${chunk.change ? `<span class="vx-change">${inline(chunk.change)}</span>` : ''}${back ? `<button type="button" class="vx-full" aria-expanded="false" data-file="${esc(back.file)}"></button>` : ''}</div>` : ''
+            const body = rendered.map((l, k) => `<span class="vx-l" data-n="${back ? back.at[k] || '' : counters[i]++}" data-k="${k + 1}">${l}</span>`).join('')
+            html += `<div class="vx-cell vx-codecell" data-col="${codeIndex}">${bar}<div class="vx-snippet">${body}</div></div>`
           } else {
             const tag = !tagged && chunk.tag ? `<span class="vx-tag">${inline(chunk.tag)}</span>` : ''
             tagged = true
@@ -187,7 +203,47 @@
         html += '</div>'
       })
       this.innerHTML = html + '</div>'
+      for (const button of this.querySelectorAll('.vx-full')) {
+        this.labelFull(button)
+        button.addEventListener('click', () => this.toggleFull(button))
+      }
       this.applyActive()
+    }
+
+    labelFull(button) {
+      const open = button.getAttribute('aria-expanded') === 'true'
+      button.textContent = open ? 'Back to the snippet' : `Show in ${button.dataset.file.split('/').pop()}`
+    }
+
+    // Swap a chunk's snippet for the whole backing file, the snippet's own lines lit and the rest dimmed.
+    // The snippet's first line stays where it is on screen, so the file opens around what was being read.
+    toggleFull(button) {
+      const cell = button.closest('.vx-codecell'), row = cell.closest('.vx-row')
+      const snippet = cell.querySelector('.vx-snippet')
+      const open = button.getAttribute('aria-expanded') !== 'true'
+      let full = cell.querySelector('.vx-file')
+      const anchor = () => (open ? snippet.querySelector('.vx-l') : full.querySelector('.is-shown')) || cell
+      const before = anchor().getBoundingClientRect().top
+      if (open && !full) {
+        const { file, at } = this._backing.chunks[row.dataset.n]
+        const { lines, tokens } = this._backing.files[file]
+        const extraSet = new Set((this._extra || '').split(/\s+/).filter(Boolean))
+        const rendered = tokens ? tokens.map(t => renderTokens(t, w => extraSet.has(w))) : highlight(lines.join('\n'), this._lang, this._extra)
+        const k = new Map(at.map((n, i) => [n, i + 1]))
+        full = document.createElement('div')
+        full.className = 'vx-file'
+        full.innerHTML = rendered.map((l, i) => k.has(i + 1)
+          ? `<span class="vx-l is-shown" data-n="${i + 1}" data-k="${k.get(i + 1)}">${l}</span>`
+          : `<span class="vx-l is-context" data-n="${i + 1}">${l}</span>`).join('')
+        cell.append(full)
+      }
+      snippet.hidden = open
+      full.hidden = !open
+      button.setAttribute('aria-expanded', open)
+      this.labelFull(button)
+      this.applyActive()
+      const after = (open ? full.querySelector('.is-shown') || cell : snippet.querySelector('.vx-l') || cell).getBoundingClientRect().top
+      scrollBy({ top: after - before, behavior: 'instant' })
     }
 
     // active="id other:3-5 third:2,4@2": chunk ids or numbers, optionally with lines counted
@@ -213,7 +269,7 @@
         row.classList.toggle('has-lines', byLine.length > 0)
         if (byLine.length || row.querySelector('.is-line')) {
           for (const l of row.querySelectorAll('.vx-l')) {
-            l.classList.toggle('is-line', byLine.some(h => (!h.col || h.col === l.parentNode.dataset.col) && h.lines.has(Number(l.dataset.k))))
+            l.classList.toggle('is-line', byLine.some(h => (!h.col || h.col === l.closest('.vx-codecell').dataset.col) && h.lines.has(Number(l.dataset.k))))
           }
         }
         if (hits.length && !first) first = row
@@ -225,7 +281,7 @@
         const inset = panel && panel.insets ? panel.insets() : { top: 0, bottom: 0 }
         const top = 12 + inset.top, bottom = innerHeight - 12 - inset.bottom
         let r = first.getBoundingClientRect(), lead = 0
-        const line = first.querySelector('.is-line')
+        const line = [...first.querySelectorAll('.is-line')].find(l => l.offsetParent)
         if (line && r.height > bottom - top) { r = line.getBoundingClientRect(); lead = 48 }
         if (r.top < top || r.bottom > bottom) scrollBy({ top: r.top - top - lead, behavior: 'smooth' })
       }

@@ -7,7 +7,7 @@
 // own grammars and its Light+ and Dark+ themes; the page receives finished tokens and stays dependency-free.
 // Without it the page falls back to the kit's small keyword highlighter.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 
@@ -82,10 +82,45 @@ async function tokenize(code, lang, palette) {
   })
 }
 
+// A chunk headed "§ … @path" is an excerpt of that file (path relative to the source page). Check that it is:
+// every non-blank line of the chunk must occur in the file, in order, ignoring only runs of spaces.
+// Returns the listing's files and, per backed chunk (1-based), the file line each chunk line sits on.
+function backing(chunks, column, dir, page) {
+  const squeeze = line => line.trim().replace(/\s+/g, ' ')
+  const files = {}, placed = {}
+  chunks.forEach((chunk, n) => {
+    if (!chunk.src) return
+    const label = `${page}: chunk ${n + 1}${chunk.tag ? ` "${chunk.tag}"` : ''}`
+    if (isAbsolute(chunk.src) || chunk.src.split(/[\\/]/).includes('..')) throw new Error(`${label}: @${chunk.src} must be a path inside the page's folder`)
+    if (!files[chunk.src]) {
+      const path = join(dir, chunk.src)
+      if (!existsSync(path)) throw new Error(`${label}: backing file ${path} does not exist`)
+      files[chunk.src] = { lines: readFileSync(path, 'utf8').replace(/\s+$/, '').split('\n') }
+    }
+    const lines = files[chunk.src].lines
+    let cursor = 0
+    const at = (chunk.cells[column] || []).map(line => {
+      if (!line.trim()) return 0
+      const found = lines.findIndex((l, i) => i >= cursor && squeeze(l) === squeeze(line))
+      if (found < 0) {
+        const where = lines.some(l => squeeze(l) === squeeze(line)) ? `after line ${cursor} (it occurs earlier: the chunk's lines must keep the file's order)` : 'anywhere'
+        throw new Error(`${label}: "${line.trim()}" is not in ${chunk.src} ${where}`)
+      }
+      cursor = found + 1
+      return cursor
+    })
+    // A blank line of the chunk is numbered when the file is blank at that place too.
+    at.forEach((n, k) => { if (!n && at[k - 1] && lines[at[k - 1]] !== undefined && !lines[at[k - 1]].trim()) at[k] = at[k - 1] + 1 })
+    placed[n + 1] = { file: chunk.src, at }
+  })
+  return { files, chunks: placed }
+}
+
 // Add a token block to every <vx-code>, and return the CSS for the colours they use.
-async function pretokenize(page) {
+async function pretokenize(page, src) {
   const palette = new Map()
   const listings = [...page.matchAll(/<vx-code\b([^>]*)>\s*<script type="text\/plain">([\s\S]*?)<\/script>/g)]
+  const sources = new Set()
   let out = '', last = 0, count = 0
   for (const m of listings) {
     const attr = name => (m[1].match(new RegExp(`\\b${name}="([^"]*)"`)) || [])[1]
@@ -102,6 +137,14 @@ async function pretokenize(page) {
     for (const col of cols) tokens.push(await tokenize(col.code, col.lang, palette))
     out += page.slice(last, m.index + m[0].length)
     last = m.index + m[0].length
+    const backed = backing(chunks, columns.indexOf('code'), dirname(src), src)
+    if (Object.keys(backed.chunks).length) {
+      for (const [name, file] of Object.entries(backed.files)) {
+        file.tokens = await tokenize(file.lines.join('\n'), cols[0].lang, palette)
+        sources.add(name)
+      }
+      out += `\n<script type="application/json" data-vx-sources>${JSON.stringify(backed).replace(/</g, '\\u003c')}</script>`
+    }
     if (tokens.some(Boolean)) {
       count++
       // "<" is escaped so no token text can close the script element.
@@ -113,7 +156,7 @@ async function pretokenize(page) {
     const font = (style & 1 ? 'font-style:italic;' : '') + (style & 2 ? 'font-weight:600;' : '') + (style & 4 ? 'text-decoration:underline;' : '')
     return `.vx-l .t${n}{--l:${light};--d:${dark};${font}}`
   }).join('\n')
-  return { page: out + page.slice(last), css, count }
+  return { page: out + page.slice(last), css, count, sources: [...sources] }
 }
 
 async function assemble(src, out) {
@@ -122,7 +165,7 @@ async function assemble(src, out) {
   if (page.lastIndexOf('<vx-') > page.indexOf('<!--kit:script-->')) {
     throw new Error(`${src}: <!--kit:script--> must come after every <vx-…> element`)
   }
-  const tokens = await pretokenize(page)
+  const tokens = await pretokenize(page, src)
   page = tokens.page
   const parts = {
     '<!--kit:head-->': `${fonts}\n<style>\n${kitStyle}${tokens.css ? `/* VS Code Light+ / Dark+ token colours used on this page */\n${tokens.css}\n` : ''}</style>`,
@@ -134,7 +177,8 @@ async function assemble(src, out) {
     page = page.replace(marker, () => content)
   }
   writeFileSync(out, page)
-  console.log(`${out}: ${(page.length / 1024).toFixed(1)} KB${tokens.count ? `, ${tokens.count} listing${tokens.count > 1 ? 's' : ''} highlighted` : ''}`)
+  console.log(`${out}: ${(page.length / 1024).toFixed(1)} KB${tokens.count ? `, ${tokens.count} listing${tokens.count > 1 ? 's' : ''} highlighted` : ''}${tokens.sources.length ? `, ${tokens.sources.length} backing file${tokens.sources.length > 1 ? 's' : ''} checked` : ''}`)
+  return tokens.sources
 }
 
 const args = process.argv.slice(2)
@@ -144,7 +188,19 @@ if (args[0] === '--save' && args.length === 3) {
   const dir = join(library, slug)
   mkdirSync(dir, { recursive: true })
   const kept = join(dir, 'page.src.html')
-  if (resolve(src) !== kept) copyFileSync(src, kept)
+  if (resolve(src) !== kept) {
+    // Backing files travel with the page: find them beside the draft, keep them beside the saved source.
+    const page = readFileSync(src, 'utf8')
+    for (const m of page.matchAll(/<vx-code\b[^>]*>\s*<script type="text\/plain">([\s\S]*?)<\/script>/g)) {
+      for (const { src: name } of parseListing(m[1]).chunks) {
+        const from = join(dirname(resolve(src)), name)
+        if (!name || isAbsolute(name) || name.split(/[\\/]/).includes('..') || !existsSync(from)) continue
+        mkdirSync(dirname(join(dir, name)), { recursive: true })
+        copyFileSync(from, join(dir, name))
+      }
+    }
+    copyFileSync(src, kept)
+  }
   await assemble(kept, join(dir, 'index.html'))
 } else if (args[0] === '--all' && args.length === 1) {
   for (const slug of existsSync(library) ? readdirSync(library).sort() : []) {

@@ -67,6 +67,15 @@ vx-code>script,vx-trace>script{display:none}
 .vx-l .s{--l:#a31515;--d:#ce9178}
 .vx-l .n{--l:#098658;--d:#b5cea8}
 /* Line focus inside an active chunk */
+/* A chunk backed by a file: a caption saying how it relates to the chunk above, and a button that opens
+   the whole file in place, the chunk's own lines at full strength and the rest of the file dimmed. */
+.vx-codebar{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 14px;padding:2px 0 4px 3.4em;font-family:var(--sans);font-size:12.5px;color:var(--muted)}
+.vx-change{color:var(--cat,var(--muted))}
+.vx-change code{font-size:.95em}
+.vx-full{margin-left:auto;font:inherit;color:var(--muted);background:none;border:1px solid var(--line);border-radius:6px;padding:1px 8px;cursor:pointer}
+.vx-full:hover,.vx-full[aria-expanded=true]{color:var(--ink);border-color:var(--muted)}
+.vx-file .is-context{opacity:.5}
+.vx-file .is-shown{background:color-mix(in srgb,var(--cat,var(--accent)) 9%,transparent);box-shadow:inset 3px 0 0 color-mix(in srgb,var(--cat,var(--accent)) 55%,transparent)}
 .vx-row.has-lines .vx-l:not(.is-line){opacity:.5}
 .vx-l.is-line{background:color-mix(in srgb,var(--accent) 16%,transparent);box-shadow:inset 3px 0 0 var(--accent)}
 /* Symbol linking */

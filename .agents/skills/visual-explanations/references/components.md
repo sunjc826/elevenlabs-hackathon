@@ -29,7 +29,7 @@ Plain building blocks: `.vx-prose` (running text at reading width), `.vx-cards` 
 
 ## `<vx-code>`: annotated listing
 
-Code on the left, its explanation on the right, one grid row per chunk. Line numbers run continuously.
+Code on the left, its explanation on the right, one grid row per chunk. Line numbers run continuously, except in a chunk with a backing file.
 
 ```html
 <vx-code id="src" lang="verilog">
@@ -53,6 +53,7 @@ A chunk without a tag or id.
 
 - `§legend <key> <hue> <label>` declares a category. Hues: `teal magenta amber green blue red violet`; `- -` is the neutral entry.
 - `§ <category> #<id> | <Tag>` starts a chunk. Every part is optional; a bare `§` starts a neutral chunk. The id is what a walkthrough step focuses.
+- `§ … @<path>` backs the chunk with a file; see "Backing files" below.
 - `§§` separates the cells of a chunk, in column order.
 - Code cells are kept exactly, blank lines included. Note cells are paragraphs separated by blank lines.
 
@@ -66,6 +67,21 @@ Attributes:
 | `heads` | Column headings separated by `\|`, e.g. `heads="Verilog\|VHDL\|What changes"`. |
 | `start` | First line number (default 1). |
 | `active` | Chunk ids or 1-based chunk numbers to emphasize; the rest dim. `id:3-5` also marks lines 3 to 5 of that chunk. Usually set by `<vx-steps>`. |
+
+### Backing files
+
+A chunk can be an excerpt of a real file kept beside the page. Name the file in the chunk's header with `@path`, relative to the source page:
+
+```
+§ back @src/mac_stall.v | A bare enable: correct, and slow
+§change The same two blocks, each now gated by `en`
+    wire en = out_ready | ~out_valid;
+```
+
+- `assemble.mjs` checks the excerpt: every non-blank line of the chunk must occur in the file, in order, differing only in runs of spaces. The chunk may skip lines of the file. A line that is not there fails the build, so a snippet cannot drift from code that is at least a whole module.
+- The chunk then shows the file's own line numbers, and gets a "Show in <file>" button. It opens the whole file in place of the snippet, the chunk's lines at full strength and the rest dimmed. Closed is the default: the snippet stays the thing the page teaches from.
+- `§change <text>` is an optional caption above a chunk's code, for one sentence on how it relates to the chunk before it ("Replaces the two blocks above"). Use it when chunks are successive versions rather than consecutive parts. It works without a backing file.
+- Only the first code column can be backed. `--save` copies the files a draft names into the page's folder. Keep a backing file small and complete: one module that would compile, without testbench or debug code. Nothing lints it yet.
 
 ### Highlighting
 
