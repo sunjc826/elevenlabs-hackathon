@@ -1,0 +1,1134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Credit-based flow control</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one grid row per idea; the source on the left reads as one unbroken listing, its explanation sits beside it. Stripe colour = category. */
+:root{color-scheme:light;--bg:#f3f5f8;--surface:#ffffff;--code:#e9edf2;--ink:#1a2330;--muted:#5a6676;--line:#d5dbe3;--hover:#dfe6ee;--accent:#0a6c8f;
+--vx-teal:#0a6c8f;--vx-magenta:#8b2d76;--vx-amber:#8a5a00;--vx-green:#2d6e3e;--vx-blue:#2f55b5;--vx-red:#a8323a;--vx-violet:#6541a8;
+--sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#11151b;--surface:#181d25;--code:#0d1116;--ink:#e2e7ee;--muted:#93a0b1;--line:#2a323d;--hover:#1c232d;--accent:#5cc4e6;
+--vx-teal:#5cc4e6;--vx-magenta:#e391d1;--vx-amber:#e6b450;--vx-green:#7fcf8f;--vx-blue:#8eabf5;--vx-red:#f08a8f;--vx-violet:#b79cf0}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#11151b;--surface:#181d25;--code:#0d1116;--ink:#e2e7ee;--muted:#93a0b1;--line:#2a323d;--hover:#1c232d;--accent:#5cc4e6;
+--vx-teal:#5cc4e6;--vx-magenta:#e391d1;--vx-amber:#e6b450;--vx-green:#7fcf8f;--vx-blue:#8eabf5;--vx-red:#f08a8f;--vx-violet:#b79cf0}
+
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
+code,pre,kbd{font-family:var(--mono)}
+a{color:inherit}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* Page chrome */
+.vx-page{max-width:1320px;margin:0 auto;padding:28px 20px 56px;display:flex;flex-direction:column;gap:22px}
+.vx-header{position:relative}
+.vx-theme{float:right;margin:2px 0 8px 16px;font:inherit;font-size:12.5px;height:26px;padding:0 9px;border-radius:7px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer}
+.vx-theme:hover{border-color:var(--accent);color:var(--accent)}
+.vx-theme:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.vx-header h1{font-size:26px;font-weight:600;margin:0 0 6px;text-wrap:balance}
+.vx-header p{margin:0;color:var(--muted);max-width:68ch}
+.vx-page h2{font-size:17px;font-weight:600;margin:0;text-wrap:balance}
+.vx-page :not(pre)>code{font-size:.87em;background:var(--code);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.vx-prose{max-width:68ch}
+.vx-prose p{margin:0 0 10px}
+
+/* Cards: short standalone rules or takeaways */
+.vx-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.vx-cards>h2{grid-column:1/-1}
+.vx-cards>div{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;font-size:14px}
+.vx-cards h3{font-size:14.5px;font-weight:600;margin:0 0 4px}
+.vx-cards p{margin:0;color:var(--muted)}
+.vx-cards p+p{margin-top:6px}
+.vx-cards code{color:var(--ink)}
+
+/* vx-code: annotated listing */
+vx-code,vx-trace,vx-step{display:block}
+vx-code{container-type:inline-size}
+vx-code>script,vx-trace>script{display:none}
+.vx-legend{display:flex;flex-wrap:wrap;gap:8px 20px;margin:0 0 12px;font-size:13.5px;color:var(--muted)}
+.vx-legend span{display:inline-flex;align-items:center;gap:8px}
+.vx-legend i{width:4px;height:16px;border-radius:2px;background:var(--cat,var(--line))}
+.vx-listing{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface)}
+.vx-row{display:grid;grid-template-columns:var(--vx-cols);border-left:4px solid var(--cat,var(--line));transition:opacity .15s}
+.vx-row+.vx-row .vx-note{border-top:1px solid var(--line)}
+/* Hover styles wait while the page scrolls (kit.js sets .vx-scrolling): rows sliding under a still pointer would
+   otherwise change :hover again and again, each change repainting the page mid-scroll. */
+:root:not(.vx-scrolling) .vx-row:hover .vx-cell,.vx-row.is-active .vx-cell{background:var(--hover)}
+.has-active .vx-row:not(.is-active):not(.vx-heads){opacity:.42}
+.vx-cell{min-width:0}
+.vx-codecell{background:var(--code);font-family:var(--mono);font-size:12.5px;line-height:1.7;padding:6px 14px 6px 0}
+.vx-codecell+.vx-codecell{border-left:1px solid var(--line)}
+.vx-l{display:block;position:relative;white-space:pre-wrap;overflow-wrap:anywhere;padding-left:3.4em;min-height:1.7em}
+.vx-l::before{content:attr(data-n);position:absolute;left:0;width:2.5em;text-align:right;color:var(--muted);opacity:.7;font-variant-numeric:tabular-nums}
+/* Tokens: each kind carries a light (--l) and a dark (--d) colour; light-dark() picks by the active color-scheme.
+   Build-time kinds (.t1, .t2, …) come from VS Code Light+ / Dark+ and are added per page by assemble.mjs;
+   the four below are the same themes' colours for the fallback highlighter. */
+.vx-l .t{color:light-dark(var(--l),var(--d))}
+.vx-l .k{--l:#0000ff;--d:#569cd6}
+.vx-l .c{--l:#008000;--d:#6a9955}
+.vx-l .s{--l:#a31515;--d:#ce9178}
+.vx-l .n{--l:#098658;--d:#b5cea8}
+/* Line focus inside an active chunk */
+.vx-row.has-lines .vx-l:not(.is-line){opacity:.5}
+.vx-l.is-line{background:color-mix(in srgb,var(--accent) 16%,transparent);box-shadow:inset 3px 0 0 var(--accent)}
+/* Symbol linking */
+.vx-id{cursor:pointer;border-radius:3px}
+.is-linked{background:color-mix(in srgb,var(--accent) 24%,transparent);box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 50%,transparent)}
+vx-trace td.is-linked{box-shadow:none}
+.vx-wave-name.is-linked{fill:var(--accent);font-weight:600}
+.vx-note{padding:8px 16px 10px;font-size:14px}
+.vx-note p{margin:0 0 6px}
+.vx-note p:last-child{margin:0}
+:root:not(.vx-scrolling) .vx-row:hover .vx-note code,.vx-row.is-active .vx-note code{background:var(--surface)}
+.vx-tag{display:block;font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--cat,var(--muted));margin-bottom:4px}
+.vx-heads{border-bottom:1px solid var(--line)}
+.vx-heads .vx-cell{padding:7px 16px;font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--surface)!important}
+/* By the listing's own width, not the viewport's: a side-docked panel narrows it too. */
+@container (max-width:780px){
+  .vx-row{grid-template-columns:minmax(0,1fr)}
+  .vx-row+.vx-row .vx-note{border-top:0}
+  .vx-note{border-bottom:1px solid var(--line)}
+  .vx-codecell+.vx-codecell{border-left:0;border-top:1px solid var(--line)}
+  .vx-heads{display:none}
+}
+
+/* vx-steps: walkthrough controller. A bar, a scrolling body and a resize grip; docks to any edge. */
+vx-steps{display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:10px;z-index:2;box-shadow:0 6px 18px -12px rgb(0 0 0 / .45);overflow:hidden}
+vx-steps[data-dock="top"]{position:sticky;top:8px;max-height:var(--vx-size,46vh)}
+vx-steps[data-dock="bottom"]{position:fixed;bottom:8px;left:max(20px,(100vw - 1280px)/2);right:max(20px,(100vw - 1280px)/2);max-height:var(--vx-size,40vh);box-shadow:0 -6px 18px -12px rgb(0 0 0 / .45)}
+vx-steps[data-dock="left"],vx-steps[data-dock="right"]{position:fixed;top:8px;bottom:8px;width:var(--vx-size,380px)}
+vx-steps[data-dock="left"]{left:8px}
+vx-steps[data-dock="right"]{right:8px}
+/* A fixed panel leaves the flow, so the page makes room for its measured size. */
+html[data-vx-dock="bottom"] body{padding-bottom:calc(var(--vx-dock-px,0px) + 12px)}
+html[data-vx-dock="left"] body{padding-left:calc(var(--vx-dock-px,0px) + 8px)}
+html[data-vx-dock="right"] body{padding-right:calc(var(--vx-dock-px,0px) + 8px)}
+.vx-steps-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;flex:none}
+.vx-steps-body{display:flex;flex-direction:column;gap:10px;padding:0 16px 16px;overflow:auto;min-height:0}
+.vx-steps-bar button{font:inherit;font-size:14px;line-height:1;min-width:34px;height:30px;padding:0 10px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.vx-steps-bar button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.vx-steps-bar button:disabled{opacity:.4;cursor:default}
+.vx-steps-bar button:focus-visible,vx-steps:focus-visible,.vx-steps-grip:focus-visible,.vx-trace-view:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.vx-count{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:3.6em;text-align:center}
+.vx-steps-title{font-weight:600;font-size:15px}
+.vx-steps-hint{margin-left:auto;font-size:12.5px;color:var(--muted)}
+.vx-steps-bar .vx-steps-toggle{font-size:12.5px;height:26px;min-width:0;padding:0 8px;color:var(--muted)}
+/* Dock buttons: a small frame with the docked edge filled in */
+.vx-dock{display:inline-flex;gap:3px}
+.vx-steps-bar .vx-dock button,.vx-steps-bar .vx-steps-fold{min-width:0;width:26px;height:26px;padding:0;display:inline-grid;place-items:center;color:var(--muted)}
+.vx-dock i{display:block;width:14px;height:11px;border:1.5px solid currentColor;border-radius:2px}
+.vx-dock [data-dock="top"] i{border-top-width:4px}
+.vx-dock [data-dock="right"] i{border-right-width:5px}
+.vx-dock [data-dock="bottom"] i{border-bottom-width:4px}
+.vx-dock [data-dock="left"] i{border-left-width:5px}
+.vx-steps-bar .vx-dock button[aria-pressed="true"]{color:var(--accent);border-color:var(--accent)}
+/* Collapse: a chevron that points at the docked edge, and away from it when collapsed */
+.vx-steps-fold i{display:block;width:7px;height:7px;border:solid currentColor;border-width:1.5px 0 0 1.5px;transform:translateY(2px) rotate(45deg)}
+vx-steps[data-dock="bottom"] .vx-steps-fold i{transform:translateY(-2px) rotate(225deg)}
+vx-steps[data-dock="left"] .vx-steps-fold i{transform:translateX(2px) rotate(-45deg)}
+vx-steps[data-dock="right"] .vx-steps-fold i{transform:translateX(-2px) rotate(135deg)}
+vx-steps.is-collapsed .vx-steps-fold i{rotate:180deg}
+vx-steps.is-collapsed .vx-steps-body,vx-steps.is-collapsed .vx-steps-grip,vx-steps.is-collapsed .vx-steps-toggle{display:none}
+/* Collapsed at a side: a narrow column holding only the step buttons */
+vx-steps.is-collapsed:is([data-dock="left"],[data-dock="right"]){width:auto;bottom:auto}
+vx-steps.is-collapsed:is([data-dock="left"],[data-dock="right"]) .vx-steps-bar{flex-direction:column;padding:10px 8px;gap:8px}
+vx-steps.is-collapsed:is([data-dock="left"],[data-dock="right"]) :is(.vx-steps-title,.vx-steps-hint,.vx-dock){display:none}
+vx-steps.is-collapsed:is([data-dock="left"],[data-dock="right"]) .vx-count{min-width:0}
+vx-steps:is([data-dock="left"],[data-dock="right"]) .vx-steps-hint{display:none}
+vx-steps:is([data-dock="left"],[data-dock="right"]) .vx-steps-toggle{margin-left:auto}
+/* Grip on the inner edge */
+.vx-steps-grip{position:absolute;touch-action:none;z-index:1}
+.vx-steps-grip::after{content:"";position:absolute;inset:0;margin:auto;border-radius:2px;background:var(--line);transition:background .15s}
+.vx-steps-grip:hover::after,.vx-steps-grip:active::after{background:var(--accent)}
+vx-steps:is([data-dock="top"],[data-dock="bottom"]) .vx-steps-grip{left:0;right:0;height:10px;cursor:ns-resize}
+vx-steps:is([data-dock="top"],[data-dock="bottom"]) .vx-steps-grip::after{width:44px;height:3px}
+vx-steps[data-dock="top"] .vx-steps-grip{bottom:0}
+vx-steps[data-dock="bottom"] .vx-steps-grip{top:0}
+vx-steps[data-dock="bottom"] .vx-steps-bar{padding-top:14px}
+vx-steps:is([data-dock="left"],[data-dock="right"]) .vx-steps-grip{top:0;bottom:0;width:10px;cursor:ew-resize}
+vx-steps:is([data-dock="left"],[data-dock="right"]) .vx-steps-grip::after{width:3px;height:44px}
+vx-steps[data-dock="left"] .vx-steps-grip{right:0}
+vx-steps[data-dock="right"] .vx-steps-grip{left:0}
+vx-steps.is-compact .vx-trace-caption,vx-steps.is-compact vx-trace tbody tr:not(.is-current),vx-steps.is-compact vx-trace:not(:has(tr.is-current)){display:none}
+@media (max-width:820px){
+  vx-steps[data-dock="top"]{top:0;border-radius:0 0 10px 10px;margin:0 -20px;max-height:var(--vx-size,40vh)}
+  vx-steps[data-dock="bottom"]{left:0;right:0;bottom:0;border-radius:10px 10px 0 0}
+  .vx-steps-bar{gap:8px;padding:8px 12px}
+  .vx-steps-body{padding:0 12px 14px;gap:6px}
+  .vx-steps-hint,.vx-steps-bar .vx-dock :is([data-dock="left"],[data-dock="right"]){display:none}
+  .vx-steps-bar .vx-steps-toggle{margin-left:auto}
+  .vx-steps-title{order:5;flex-basis:100%;font-size:14px}
+  vx-steps.is-compact vx-step{font-size:13.5px;line-height:1.4}
+}
+vx-step{font-size:14.5px;max-width:78ch}
+vx-step[hidden]{display:none}
+vx-step p{margin:0 0 6px}
+vx-step p:last-child{margin:0}
+
+/* vx-trace: values over steps */
+.vx-trace-wrap{overflow-x:auto}
+vx-trace table{border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.vx-trace-top{display:flex;align-items:flex-end;gap:12px;margin-bottom:4px}
+.vx-trace-caption{font-size:12.5px;color:var(--muted)}
+.vx-trace-view{margin-left:auto;flex:none;font:inherit;font-size:12px;height:22px;padding:0 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--muted);cursor:pointer}
+.vx-trace-view:hover{border-color:var(--accent);color:var(--accent)}
+vx-trace th,vx-trace td{padding:3px 14px 3px 0;text-align:left;white-space:nowrap}
+vx-trace th{font-size:11.5px;font-weight:600;letter-spacing:.05em;color:var(--muted);border-bottom:1px solid var(--line)}
+vx-trace td{font-family:var(--mono);transition:opacity .15s}
+vx-trace td:first-child{font-family:var(--sans);color:var(--muted)}
+vx-trace tr.is-future td{opacity:.28}
+vx-trace tr.is-current td{color:var(--ink);font-weight:500}
+vx-trace tr.is-current td:first-child::before{content:"▸ ";color:var(--accent)}
+vx-trace tr.is-current td.is-changed{color:var(--accent)}
+/* Waveform view of a trace */
+.vx-wave{display:block}
+.vx-wave text{font:11.5px var(--mono);fill:var(--ink)}
+.vx-wave .vx-wave-t{font-family:var(--sans);fill:var(--muted)}
+.vx-wave .vx-wave-name{fill:var(--muted)}
+.vx-wave .vx-wave-name[data-s]{cursor:pointer}
+.vx-wave-grid{stroke:var(--line);stroke-dasharray:2 3;fill:none}
+.vx-wave-bit,.vx-wave-clk{fill:none;stroke:var(--ink);stroke-width:1.5;stroke-linejoin:round}
+.vx-wave-clk{stroke:var(--muted)}
+.vx-wave-bus{fill:var(--code);stroke:var(--ink);stroke-width:1.2;stroke-linejoin:round}
+.vx-wave-now{fill:var(--accent);opacity:.14}
+/* VS Code Light+ / Dark+ token colours used on this page */
+.vx-l .t1{--l:#af00db;--d:#c586c0;}
+.vx-l .t2{--l:#267f99;--d:#4ec9b0;}
+.vx-l .t3{--l:#0000ff;--d:#569cd6;}
+.vx-l .t4{--l:#098658;--d:#b5cea8;}
+.vx-l .t5{--l:#001080;--d:#9cdcfe;}
+.vx-l .t6{--l:#008000;--d:#6a9955;}
+.vx-l .t7{--l:#795e26;--d:#dcdcaa;}
+</style>
+<style>
+.unit{display:flex;flex-direction:column;gap:22px}
+.lab{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:14px}
+.lab h3{font-size:14.5px;font-weight:600;margin:0}
+.lab .sub{font-size:13.5px;color:var(--muted);margin:2px 0 0;max-width:78ch}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px 20px;align-items:end}
+.ctl label{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.ctl input[type=range]{width:100%;accent-color:var(--accent)}
+.ctl output{font:500 13.5px var(--mono);color:var(--ink);text-transform:none;letter-spacing:0}
+.ctl select{font:500 13.5px var(--sans);height:34px;padding:0 8px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--ink);text-transform:none;letter-spacing:0}
+.ctl select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.simwrap{overflow-x:auto}
+.sim{border-collapse:collapse;font:12.5px var(--mono);min-width:900px;width:100%}
+.sim th,.sim td{border:1px solid var(--line);padding:4px 0;text-align:center;min-width:24px}
+.sim th:first-child,.sim td:first-child{text-align:left;color:var(--muted);font-weight:500;white-space:nowrap;padding:4px 8px}
+.sim thead th{color:var(--muted);font-weight:500}
+.sim td.hi{color:var(--vx-teal);font-weight:600}
+.sim td.lo{color:var(--muted)}
+.sim td.z{color:var(--vx-amber);font-weight:600}
+.sim td.full{background:color-mix(in srgb,var(--vx-amber) 18%,transparent);font-weight:600}
+.sim td.bad{background:color-mix(in srgb,var(--vx-red) 22%,transparent);color:var(--vx-red);font-weight:700}
+.sim td.st{background:var(--code)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stats div{border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.stats small{display:block;font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.stats b{font-family:var(--mono);font-weight:500;font-size:17px}
+.stats b.bad{color:var(--vx-red)}
+.stats span{display:block;font-size:12px;color:var(--muted)}
+.verdict{border-left:3px solid var(--vx-green);padding:4px 0 4px 12px;font-size:14px;max-width:80ch}
+.verdict.bad{border-color:var(--vx-red)}
+.verdict.warn{border-color:var(--vx-amber)}
+.verdict b{font-weight:600}
+.cmp{border-collapse:collapse;font-size:14px;width:100%;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.cmp th,.cmp td{border-bottom:1px solid var(--line);padding:9px 12px;text-align:left;vertical-align:top}
+.cmp tr:last-child td{border-bottom:0}
+.cmp th{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.cmp td:first-child{color:var(--muted);white-space:nowrap}
+.cmpwrap{overflow-x:auto}
+</style>
+</head>
+<body>
+<main class="vx-page">
+
+<header class="vx-header">
+<h1>Credit-based flow control</h1>
+<p>Valid/ready asks the receiver a question every cycle, "can you take this word now?", and needs the answer in the same cycle. Credits turn the question around: the receiver says in advance how many words it has room for, and the sender counts. Nothing then depends on how long either wire is. Step through the panel, then try the explorer below with registers added to the wires.</p>
+</header>
+
+<section class="vx-prose">
+<h2>Why ready does not survive a long wire</h2>
+<p>The handshake rule is "a word moves on an edge where <code>valid</code> and <code>ready</code> are both 1". Both sides must evaluate that on the same edge. Put one register on the <code>ready</code> wire to help timing, and the sender is acting on last cycle's answer: when the receiver drives <code>ready</code> low, one more word is already on its way. The skid buffer exists to catch that one word. Put three registers on each wire, as a path across a large FPGA or between boards may need, and six words are on their way. The receiver must keep six slots in reserve at all times, and the number six is wired into it. Change the pipelining and forget to change the reserve, and words are overwritten without any error.</p>
+<p>The credit scheme makes the count explicit and moves it to the sender.</p>
+</section>
+
+<div class="unit">
+<vx-steps for="cr ctrace">
+<vx-step title="Four credits, one stall">
+<p>The receiver has a 4-word buffer, so the sender starts with 4 credits. The sender always has a word to send. Whatever reads the receiver's buffer drives <code>m_ready</code> low in cycles 4 to 9. Each row shows the signals during one cycle.</p>
+</vx-step>
+<vx-step title="Cycles 1 and 2: sending spends credits" focus="send cnt:3" row="2">
+<p><code>credits</code> is not zero, so <code>send</code> is 1 and each word sent takes one credit: 4, then 3. The sender did not ask anyone. A credit is a slot the receiver has already promised.</p>
+</vx-step>
+<vx-step title="Cycle 3: the first word arrives and leaves" focus="store:1 pop" row="3">
+<p>The word sent in cycle 1 passed through the <code>tx_valid</code> register and was written into the buffer, so <code>count</code> is 1. The consumer is ready and takes it: <code>pop</code> is 1.</p>
+</vx-step>
+<vx-step title="Cycle 4: a credit comes home" focus="ret cnt:3" row="4">
+<p>That pop freed a slot, and the receiver reports it with a one-cycle pulse, <code>credit_in</code>. The sender both spends a credit and gets one back this cycle, so <code>credits</code> stays at 1 for the next. Meanwhile <code>m_ready</code> has gone low: the consumer has stopped.</p>
+</vx-step>
+<vx-step title="Cycles 5 and 6: the sender runs out" focus="send" row="6">
+<p>No pops, so no credits return. The sender spends its last one in cycle 5, and in cycle 6 <code>credits</code> is 0 and <code>send</code> is 0. Nobody told the sender to stop. It stopped because it could account for every slot: three words in the buffer and one still on the wire.</p>
+</vx-step>
+<vx-step title="Cycles 7 to 9: full, and nothing lost" focus="store:1" row="8">
+<p><code>count</code> reaches 4, exactly the buffer's depth, and stays there. The buffer never needed a "full" output and line 1 of the store never checks for room. The sender holds the next word in its own register, as it would under backpressure in valid/ready.</p>
+</vx-step>
+<vx-step title="Cycles 10 and 11: the consumer returns" focus="pop ret" row="11">
+<p><code>m_ready</code> rises and words leave the buffer. Each pop sends a credit back one cycle later.</p>
+</vx-step>
+<vx-step title="Cycle 12 on: one in, one out" focus="send cnt:3" row="13">
+<p>The sender has a credit again and resumes. In steady state a credit is spent and returned every cycle and <code>credits</code> hovers at 1. Add up any row: <code>credits</code> + <code>tx_valid</code> + <code>count</code> + <code>credit_in</code> is always 4. Every slot is either a credit in the sender's counter, a word on the wire, a word in the buffer, or a credit on its way back.</p>
+</vx-step>
+<vx-trace id="ctrace" clock="clk" caption="Signals during each cycle. `tx_valid` is `send` one cycle later; `credit_in` is `pop` one cycle later">
+<script type="text/plain">
+Cycle | credits | send | tx_valid | count | m_ready | pop | credit_in
+1     | 4       | 1    | 0        | 0     | 1       | 0   | 0
+2     | 3       | 1    | 1        | 0     | 1       | 0   | 0
+3     | 2       | 1    | 1        | 1     | 1       | 1   | 0
+4     | 1       | 1    | 1        | 1     | 0       | 0   | 1
+5     | 1       | 1    | 1        | 2     | 0       | 0   | 0
+6     | 0       | 0    | 1        | 3     | 0       | 0   | 0
+7     | 0       | 0    | 0        | 4     | 0       | 0   | 0
+8     | 0       | 0    | 0        | 4     | 0       | 0   | 0
+9     | 0       | 0    | 0        | 4     | 0       | 0   | 0
+10    | 0       | 0    | 0        | 4     | 1       | 1   | 0
+11    | 0       | 0    | 0        | 3     | 1       | 1   | 1
+12    | 1       | 1    | 0        | 2     | 1       | 1   | 1
+13    | 1       | 1    | 1        | 1     | 1       | 1   | 1
+14    | 1       | 1    | 1        | 1     | 1       | 1   | 1
+</script>
+</vx-trace>
+</vx-steps>
+
+<vx-code id="cr" lang="verilog">
+<script type="text/plain">
+§legend snd teal Sender: counts credits
+§legend rcv magenta Receiver: owns the buffer, returns credits
+§legend - - Structural
+§ snd | Sender
+module credit_sender #(parameter W = 8, DEPTH = 4) (
+    input  wire         clk, rst,
+    input  wire         want,        // the logic behind has a word
+    input  wire [W-1:0] word,
+    output wire         took,        // tells that logic the word was sent
+    output reg          tx_valid,    // one pulse per word; no ready comes back
+    output reg  [W-1:0] tx_data,
+    input  wire         credit_in    // one pulse per slot the receiver freed
+);
+§§
+Two wires cross to the receiver and one comes back. `tx_valid` and `credit_in` are both plain pulses: one cycle high means one word, or one credit. Neither needs an answer in the same cycle.
+
+`want`, `word` and `took` face the logic behind the sender, which sees an ordinary handshake: `took` is its `ready`.
+§ snd #send
+    reg [$clog2(DEPTH+1)-1:0] credits;
+    wire send = want & (credits != 0);
+    assign took = send;
+§§
+The whole flow control decision. It uses only the sender's own counter, a register sitting right beside this logic.
+
+There is no path here from the receiver at all, which is why the wire between the two can be any length.
+§ snd #cnt
+    always @(posedge clk)
+        if (rst) credits <= DEPTH;
+        else     credits <= credits - send + credit_in;
+§§
+The counter starts at the receiver's buffer depth. Both sides must agree on that number and must come out of reset together.
+
+A word sent takes one away; a returned credit adds one. Both can happen in the same cycle and cancel.
+§ snd
+    always @(posedge clk) begin
+        tx_valid <= send & ~rst;
+        tx_data  <= word;
+    end
+endmodule
+
+§§
+The outputs are registered. More registers can be added on the wire after these without changing anything in this module.
+§ rcv | Receiver
+module credit_receiver #(parameter W = 8, DEPTH = 4) (   // DEPTH a power of two
+    input  wire         clk, rst,
+    input  wire         rx_valid,
+    input  wire [W-1:0] rx_data,
+    output reg          credit_out,
+    output wire         m_valid,     // an ordinary valid/ready port
+    output wire [W-1:0] m_data,      //   towards the local consumer
+    input  wire         m_ready
+);
+    reg [W-1:0]               mem [0:DEPTH-1];
+    reg [$clog2(DEPTH)-1:0]   wp, rp;
+    reg [$clog2(DEPTH+1)-1:0] count;
+§§
+A FIFO with a credit port on one side and a valid/ready port on the other. The consumer is close by, so a same-cycle handshake is fine there.
+
+Credits are for the long hop; valid/ready stays in use for the short ones.
+§ rcv #pop
+    assign m_valid = (count != 0);
+    assign m_data  = mem[rp];
+    wire   pop     = m_valid & m_ready;
+§§
+A word leaves the buffer on a normal transfer to the consumer.
+§ rcv #store
+    always @(posedge clk) begin
+        if (rx_valid) mem[wp] <= rx_data;    // no "full" test
+        if (rst) begin
+            wp <= 0;  rp <= 0;  count <= 0;
+        end else begin
+            wp    <= wp + rx_valid;
+            rp    <= rp + pop;
+            count <= count + rx_valid - pop;
+        end
+    end
+§§
+Line 1 writes every arriving word without checking for room. The sender's counter guarantees there is room: a word is only ever sent against a slot that was free.
+
+If this buffer ever overflows, the two sides disagree about the credit count, which is a bug to find, not a condition to handle.
+§ rcv #ret
+    always @(posedge clk)
+        credit_out <= pop & ~rst;
+endmodule
+§§
+One credit goes back for each word that leaves. The pulse is registered, and like `tx_valid` it can pass through any number of further registers on the way.
+</script>
+<script type="application/json" data-vx-tokens>{"cols":[[["module",3," ",0,"credit_sender",4," ",0,"#(",1,"parameter",7," W ",0,"=",1," ",0,"8",9,", DEPTH ",0,"=",1," ",0,"4",9,")",1," (",0],["    ",0,"input",5,"  ",0,"wire",7,"         ",0,"clk",10,", ",0,"rst",10,",",0],["    ",0,"input",5,"  ",0,"wire",7,"         ",0,"want",10,",        ",0,"// the logic behind has a word",13],["    ",0,"input",5,"  ",0,"wire",7," ",0,"[",1,"W",0,"-",1,"1",9,":",1,"0",9,"]",1," ",0,"word",10,",",0],["    ",0,"output",5," ",0,"wire",7,"         ",0,"took",10,",        ",0,"// tells that logic the word was sent",13],["    ",0,"output",5," ",0,"reg",7,"          ",0,"tx_valid",10,",    ",0,"// one pulse per word; no ready comes back",13],["    ",0,"output",5," ",0,"reg",7,"  ",0,"[",1,"W",0,"-",1,"1",9,":",1,"0",9,"]",1," ",0,"tx_data",10,",",0],["    ",0,"input",5,"  ",0,"wire",7,"         ",0,"credit_in",10,"    ",0,"// one pulse per slot the receiver freed",13],[")",0,";",1],["    reg",7," ",0,"[",1,"$clog2",14,"(DEPTH",0,"+",1,"1",9,")",0,"-",1,"1",9,":",1,"0",9,"]",1," ",0,"credits",10,";",0],["    wire",7," ",0,"send",10," ",0,"=",1," ",0,"want",10," ",0,"&",1," (",0,"credits",10," ",0,"!=",1," ",0,"0",9,");",0],["    ",0,"assign",3," ",0,"took",10," ",0,"=",1," ",0,"send",10,";",0],["    ",0,"always",3," ",0,"@",1,"(",0,"posedge",7," ",0,"clk",10,")",0],["        ",0,"if",3," (",0,"rst",10,") ",0,"credits",10," ",0,"\u003c=",1," DEPTH;",0],["        ",0,"else",3,"     ",0,"credits",10," ",0,"\u003c=",1," ",0,"credits",10," ",0,"-",1," ",0,"send",10," ",0,"+",1," ",0,"credit_in",10,";",0],["    ",0,"always",3," ",0,"@",1,"(",0,"posedge",7," ",0,"clk",10,") ",0,"begin",3],["        ",0,"tx_valid",10," ",0,"\u003c=",1," ",0,"send",10," ",0,"&",1," ",0,"~",1,"rst",10,";",0],["        ",0,"tx_data",10,"  ",0,"\u003c=",1," ",0,"word",10,";",0],["    ",0,"end",3],["endmodule",3],[],["module",3," ",0,"credit_receiver",4," ",0,"#(",1,"parameter",7," W ",0,"=",1," ",0,"8",9,", DEPTH ",0,"=",1," ",0,"4",9,")",1," (   ",0,"// DEPTH a power of two",13],["    ",0,"input",5,"  ",0,"wire",7,"         ",0,"clk",10,", ",0,"rst",10,",",0],["    ",0,"input",5,"  ",0,"wire",7,"         ",0,"rx_valid",10,",",0],["    ",0,"input",5,"  ",0,"wire",7," ",0,"[",1,"W",0,"-",1,"1",9,":",1,"0",9,"]",1," ",0,"rx_data",10,",",0],["    ",0,"output",5," ",0,"reg",7,"          ",0,"credit_out",10,",",0],["    ",0,"output",5," ",0,"wire",7,"         ",0,"m_valid",10,",     ",0,"// an ordinary valid/ready port",13],["    ",0,"output",5," ",0,"wire",7," ",0,"[",1,"W",0,"-",1,"1",9,":",1,"0",9,"]",1," ",0,"m_data",10,",      ",0,"//   towards the local consumer",13],["    ",0,"input",5,"  ",0,"wire",7,"         ",0,"m_ready",10],[")",0,";",1],["    reg",7," ",0,"[",1,"W",0,"-",1,"1",9,":",1,"0",9,"]",1,"               ",0,"mem",10," ",0,"[",1,"0",9,":",1,"DEPTH",0,"-",1,"1",9,"]",1,";",0],["    reg",7," ",0,"[",1,"$clog2",14,"(DEPTH)",0,"-",1,"1",9,":",1,"0",9,"]",1,"   ",0,"wp",10,", ",0,"rp",10,";",0],["    reg",7," ",0,"[",1,"$clog2",14,"(DEPTH",0,"+",1,"1",9,")",0,"-",1,"1",9,":",1,"0",9,"]",1," ",0,"count",10,";",0],["    ",0,"assign",3," ",0,"m_valid",10," ",0,"=",1," (",0,"count",10," ",0,"!=",1," ",0,"0",9,");",0],["    ",0,"assign",3," ",0,"m_data",10,"  ",0,"=",1," ",0,"mem",10,"[",1,"rp",10,"]",1,";",0],["    wire",7,"   ",0,"pop",10,"     ",0,"=",1," ",0,"m_valid",10," ",0,"&",1," ",0,"m_ready",10,";",0],["    ",0,"always",3," ",0,"@",1,"(",0,"posedge",7," ",0,"clk",10,") ",0,"begin",3],["        ",0,"if",3," (",0,"rx_valid",10,") ",0,"mem",10,"[",1,"wp",10,"]",1," ",0,"\u003c=",1," ",0,"rx_data",10,";    ",0,"// no \"full\" test",13],["        ",0,"if",3," (",0,"rst",10,") ",0,"begin",3],["            ",0,"wp",10," ",0,"\u003c=",1," ",0,"0",9,";  ",0,"rp",10," ",0,"\u003c=",1," ",0,"0",9,";  ",0,"count",10," ",0,"\u003c=",1," ",0,"0",9,";",0],["        ",0,"end",3," ",0,"else",3," ",0,"begin",3],["            ",0,"wp",10,"    ",0,"\u003c=",1," ",0,"wp",10," ",0,"+",1," ",0,"rx_valid",10,";",0],["            ",0,"rp",10,"    ",0,"\u003c=",1," ",0,"rp",10," ",0,"+",1," ",0,"pop",10,";",0],["            ",0,"count",10," ",0,"\u003c=",1," ",0,"count",10," ",0,"+",1," ",0,"rx_valid",10," ",0,"-",1," ",0,"pop",10,";",0],["        ",0,"end",3],["    ",0,"end",3],["    ",0,"always",3," ",0,"@",1,"(",0,"posedge",7," ",0,"clk",10,")",0],["        ",0,"credit_out",10," ",0,"\u003c=",1," ",0,"pop",10," ",0,"&",1," ",0,"~",1,"rst",10,";",0],["endmodule",3]]]}</script>
+</vx-code>
+</div>
+
+<section class="vx-prose">
+<h2>Add registers to the wires</h2>
+<p>The explorer runs the same two modules with extra registers on the forward wire and on the return wire, and a plain <code>ready</code> scheme over the same wires for comparison. The numbers count registers between <code>send</code> and the buffer's write, and between <code>pop</code> and the sender; the walkthrough above was 1 and 1.</p>
+</section>
+
+<div class="lab">
+  <div><h3>Delay explorer</h3><p class="sub">The sender always has a word. 32 cycles are shown; throughput is measured over a longer run.</p></div>
+  <div class="ctl">
+    <label>Scheme<select id="i-m"><option value="credit">Credits</option><option value="r0">ready = "buffer not full"</option><option value="r1">ready with slots held in reserve</option></select></label>
+    <label>Consumer<select id="i-c"><option value="stall">stalls in cycles 9 to 18</option><option value="free">never stalls</option></select></label>
+    <label>Forward registers <output id="o-f"></output><input type="range" id="i-f" min="0" max="4" step="1" value="2"></label>
+    <label>Return registers <output id="o-r"></output><input type="range" id="i-r" min="0" max="4" step="1" value="2"></label>
+    <label>Buffer depth <output id="o-d"></output><input type="range" id="i-d" min="1" max="12" step="1" value="4"></label>
+  </div>
+  <div class="simwrap"><table class="sim" id="sim"></table></div>
+  <div class="stats" id="stats"></div>
+  <div class="verdict" id="verdict"></div>
+</div>
+
+<div class="vx-cards">
+<h2>What the explorer shows</h2>
+<div><h3>Delay never breaks credits</h3><p>Set both wires to 4 registers and the depth to 1. Words lost: still 0. The loop is slow, one word every ten cycles, but it is correct. With credits, wire delay costs throughput and nothing else.</p></div>
+<div><h3>Depth buys the throughput back</h3><p>A credit takes a round trip to come home: forward registers + return registers + 2 cycles. The link runs at full speed once the depth is at least that number, because there is then always a credit at the sender. Below it, throughput is depth divided by round trip.</p></div>
+<div><h3>ready needs the same slots, kept secret</h3><p>Switch to "buffer not full" with any registers on the wires and the stall loses words. Holding forward + return slots in reserve fixes it, and needs the same total storage as credits do. The difference is where the wire delay is written down: inside the receiver's threshold, where a later pipelining change silently invalidates it.</p></div>
+</div>
+
+<section class="vx-prose">
+<h2>You have built this already</h2>
+<p>The retiming lesson ended its valid/ready section with a pattern for pipelines that cannot be paused, such as a DSP or RAM primitive with fixed latency: let the pipeline run freely, collect its output in a FIFO, and drive <code>in_ready</code> low while the FIFO has fewer free slots than there are words in flight. That is credit-based flow control with the counter drawn differently. "Free slots minus words in flight" is the credit count: a word entering the pipeline spends one, a word leaving the FIFO returns one. The pipeline's fixed latency plays the part of the long wire.</p>
+<p>The skid buffer fits the same picture from the other side. It is the "slots held in reserve" scheme for the smallest case: one register on the <code>ready</code> wire, one slot of reserve.</p>
+</section>
+
+<div class="cmpwrap">
+<table class="cmp">
+<thead><tr><th></th><th>Valid/ready</th><th>Credits</th></tr></thead>
+<tbody>
+<tr><td>Who decides to send</td><td>Both sides, on the same edge</td><td>The sender alone, from its own counter</td></tr>
+<tr><td>Signal coming back</td><td><code>ready</code>, a level that must be current</td><td>A pulse per freed slot; may arrive any number of cycles late</td></tr>
+<tr><td>Registers on the wires</td><td>Each one needs a slot of storage and a matching change in the receiver</td><td>Free; they only lengthen the credit round trip</td></tr>
+<tr><td>Minimum storage</td><td>None for a direct connection</td><td>One slot; a round trip's worth for full speed</td></tr>
+<tr><td>How it fails</td><td>Overflow when the reserve is too small</td><td>A lost credit pulse lowers throughput for good; a duplicated one overflows the buffer</td></tr>
+<tr><td>Use it for</td><td>Neighbouring blocks in one clock domain</td><td>Long or heavily pipelined links, links between chips, pipelines that cannot stall</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="vx-cards">
+<h2>Care that credits need</h2>
+<div><h3>Both ends reset together</h3><p>The counter's reset value must equal the buffer depth, and the buffer must be empty when the counter is full. Reset one side alone and the invariant is gone. Larger protocols exchange the initial credit count as a message after reset for this reason.</p></div>
+<div><h3>A credit pulse must never be lost</h3><p>Inside one clock domain a registered pulse is safe. Across clock domains a one-cycle pulse is exactly what a two-flop synchroniser can miss. Send a running count instead, Gray-coded, as the async FIFO does with its pointers. An async FIFO's read pointer, seen from the write side, is a credit return in this sense.</p></div>
+<div><h3>Credits can carry more than one</h3><p>A receiver that frees several slots at once can return a small number instead of a pulse, and separate counters can track separate buffers. PCI Express does both, with distinct credit types for packet headers and data.</p></div>
+</div>
+
+<div class="vx-cards">
+<h2>Rules to keep</h2>
+<div><h3>1. A credit is a promised slot</h3><p>The sender may send exactly as many words as it holds credits and needs no other permission.</p></div>
+<div><h3>2. The slots always add up</h3><p>Credits at the sender, words on the wire, words in the buffer and credits on the way back sum to the buffer depth in every cycle. Assert it in simulation.</p></div>
+<div><h3>3. Delay costs speed, never data</h3><p>Size the buffer to the round trip for full throughput; any smaller size is slower but still correct.</p></div>
+</div>
+
+<section class="vx-prose">
+<p><strong>What was checked.</strong> The trace and the explorer are computed by one cycle-accurate model of the two modules. For every combination of 0 to 4 registers on each wire and depths 1 to 12, under 200 consumer patterns each, the model lost no word with credits, kept the sum equal to the depth, and lost none with forward + return slots in reserve; one slot less did lose words. The Verilog was not run through a simulator or either toolchain. This lesson involves no tool-specific features: both modules are plain registers and a small memory, and synthesise the same way in Vivado and Yosys. The PCI Express remark is from general knowledge, not from the specification.</p>
+</section>
+
+</main>
+<script>
+// Visual-explanations kit. Dependency-free custom elements; inline this at the END of <body>,
+// after the elements it upgrades, so their children are already parsed.
+(() => {
+  const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+
+  // Inline markup for notes: `code`, **strong**, *em*, ^sup^. Code spans are left untouched.
+  const inline = s => s.split('`').map((part, i) => i % 2
+    ? `<code>${esc(part)}</code>`
+    : esc(part)
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\*([^*\s][^*]*)\*/g, '<em>$1</em>')
+      .replace(/\^([^^\s]+)\^/g, '<sup>$1</sup>')).join('')
+  const paragraphs = lines => lines.join('\n').trim().split(/\n\s*\n/).filter(Boolean)
+    .map(p => `<p>${inline(p.replace(/\s*\n\s*/g, ' '))}</p>`).join('')
+
+  const clean = text => text.replace(/^\s*\n/, '').replace(/\s+$/, '')
+  const source = el => {
+    const holder = el.querySelector(':scope > script[type="text/plain"]')
+    return clean(holder ? holder.textContent : el.textContent)
+  }
+  const IDENT = /[A-Za-z_$][\w$]*/g
+
+  // The § format of a <vx-code> listing: legend entries, then chunks of cells.
+  const parseListing = raw => {
+    const legend = [], chunks = []
+    let cur = null, m
+    for (const line of clean(raw).split('\n')) {
+      if ((m = line.match(/^§legend\s+(\S+)\s+(\S+)\s+(.*)$/))) legend.push({ key: m[1], hue: m[2], label: m[3] })
+      else if (line.trim() === '§§') { if (cur) cur.cells.push([]) }
+      else if ((m = line.match(/^§(?:\s+(.*))?$/))) {
+        const [left, ...tag] = (m[1] || '').split('|')
+        cur = { cat: '', id: '', tag: tag.join('|').trim(), cells: [[]] }
+        for (const word of left.trim().split(/\s+/).filter(Boolean)) {
+          if (word[0] === '#') cur.id = word.slice(1); else if (word !== '-') cur.cat = word
+        }
+        chunks.push(cur)
+      } else if (cur) cur.cells[cur.cells.length - 1].push(line)
+    }
+    return { legend, chunks }
+  }
+  // assemble.mjs loads this file outside a browser to share the parser; stop before the elements.
+  if (typeof customElements === 'undefined') { globalThis.vxKit = { parseListing }; return }
+
+  const root = document.documentElement
+  const store = {
+    get(key) { try { return JSON.parse(localStorage.getItem(key)) } catch { return null } },
+    set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* storage may be blocked */ } },
+  }
+
+  // ---- scrolling: hover effects pause until the page has been still for a moment ----
+  // Content moving under a still pointer changes what is hovered, and every change restyles and
+  // repaints while the page is trying to scroll. kit.css and symbol linking both check this flag.
+  let scrolling = 0
+  const scrollEnd = new Set()
+  addEventListener('scroll', () => {
+    if (!scrolling) root.classList.add('vx-scrolling')
+    clearTimeout(scrolling)
+    scrolling = setTimeout(() => { scrolling = 0; root.classList.remove('vx-scrolling'); for (const f of scrollEnd) f() }, 120)
+  }, { passive: true, capture: true })
+
+  // ---- code rendering ----
+  // A token is a span with class "t <kind>"; the kind sets a light and a dark colour (see kit.css).
+  // Identifiers outside keywords, comments and strings become .vx-id spans, which symbol linking uses.
+  const wrap = (text, cls) => cls ? `<span class="t ${cls}">${esc(text)}</span>` : esc(text)
+  const ident = (word, cls) => `<span class="${cls ? `t ${cls} ` : ''}vx-id" data-s="${esc(word)}">${esc(word)}</span>`
+  const linked = (text, cls, isKw) => {
+    let html = '', last = 0
+    for (const m of text.matchAll(IDENT)) {
+      html += wrap(text.slice(last, m.index), cls) + (isKw(m[0]) ? wrap(m[0], 'k') : ident(m[0], cls))
+      last = m.index + m[0].length
+    }
+    return html + wrap(text.slice(last), cls)
+  }
+  // Tokens made at build time by assemble.mjs: a flat [text, n, text, n, …] per line,
+  // where n = 2 * palette class + (1 if the text must not be symbol-linked).
+  const renderTokens = (line, isKw) => {
+    let html = ''
+    for (let i = 0; i < line.length; i += 2) {
+      const cls = line[i + 1] >> 1 ? 't' + (line[i + 1] >> 1) : ''
+      html += line[i + 1] & 1 ? wrap(line[i], cls) : linked(line[i], cls, isKw)
+    }
+    return html
+  }
+
+  // Fallback highlighter, used when a page was assembled without build-time tokens:
+  // comments, strings, numbers and keywords only.
+  const cLike = 'if else for while do return switch case break continue default struct enum static const void int char long short unsigned signed float double sizeof typedef union goto extern inline volatile'
+  const jsLike = 'const let var function return if else for while do class extends new this import export from default async await try catch finally throw typeof instanceof null undefined true false switch case break continue yield of in'
+  const LANGS = {
+    verilog: { line: ['//'], block: true, sized: true, kw: 'module endmodule input output inout wire reg logic parameter localparam assign always always_ff always_comb always_latch initial begin end if else case endcase for generate endgenerate posedge negedge or function endfunction task endtask integer genvar typedef enum struct packed' },
+    vhdl: { line: ['--'], nocase: true, kw: 'entity architecture is of begin end port map generic signal variable constant process if then else elsif case when others for loop in out inout downto to library use component type subtype function procedure return and or not xor rising_edge falling_edge' },
+    c: { line: ['//'], block: true, kw: cLike },
+    cpp: { line: ['//'], block: true, kw: cLike + ' class namespace template typename public private protected virtual override auto using new delete nullptr constexpr noexcept try catch throw bool true false this operator' },
+    java: { line: ['//'], block: true, kw: cLike + ' class interface extends implements public private protected final abstract new this super import package try catch finally throw throws boolean true false null synchronized instanceof' },
+    go: { line: ['//'], block: true, kw: 'func package import var const type struct interface map chan go defer select return if else for range switch case default break continue fallthrough nil true false' },
+    rust: { line: ['//'], block: true, kw: 'fn let mut const static struct enum impl trait pub use mod crate self Self super match if else for while loop in return break continue as where type unsafe async await move ref dyn true false' },
+    js: { line: ['//'], block: true, single: true, kw: jsLike },
+    ts: { line: ['//'], block: true, single: true, kw: jsLike + ' interface type enum implements readonly public private protected as keyof namespace declare abstract' },
+    python: { line: ['#'], single: true, kw: 'def class return if elif else for while in not and or is None True False import from as with try except finally raise lambda yield async await pass break continue global nonlocal assert del' },
+    bash: { line: ['#'], single: true, kw: 'if then else elif fi for while until do done case esac in function return local export readonly declare set unset shift exit' },
+    sql: { line: ['--'], block: true, single: true, nocase: true, kw: 'select from where group by having order limit offset insert into values update set delete create table index view drop alter add join left right inner outer full cross on as and or not null is in exists between like distinct union all case when then else end with primary key foreign references default' },
+  }
+  const ALIAS = { sv: 'verilog', systemverilog: 'verilog', 'c++': 'cpp', javascript: 'js', typescript: 'ts', py: 'python', sh: 'bash', shell: 'bash', golang: 'go' }
+  const tokenizers = new Map()
+  const tokenizer = (name, extra) => {
+    const key = name + '|' + (extra || '')
+    if (tokenizers.has(key)) return tokenizers.get(key)
+    const lang = LANGS[ALIAS[name] || name] || {}
+    const words = ((lang.kw || '') + ' ' + (extra || '')).split(/\s+/).filter(Boolean)
+    const kw = new Set(lang.nocase ? words.map(w => w.toLowerCase()) : words)
+    const rx = v => v.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&')
+    const comment = [lang.block && '\\/\\*[\\s\\S]*?\\*\\/', ...(lang.line || []).map(l => rx(l) + '.*')].filter(Boolean)
+    const string = ['"(?:\\\\.|[^"\\\\\\n])*"', lang.single && "'(?:\\\\.|[^'\\\\\\n])*'"].filter(Boolean)
+    const number = '\\b\\d[\\w.]*' + (lang.sized ? "(?:'[sS]?[bBoOdDhH][\\w?]+)?|'[sS]?[bBoOdDhH][\\w?]+" : '')
+    const re = new RegExp(`(${comment.join('|') || '(?!)'})|(${string.join('|')})|(${number})|([A-Za-z_$][\\w$]*)`, 'g')
+    const t = { re, isKw: w => kw.has(lang.nocase ? w.toLowerCase() : w) }
+    tokenizers.set(key, t)
+    return t
+  }
+  // Returns one HTML string per source line.
+  const highlight = (text, name, extra) => {
+    const { re, isKw } = tokenizer(name, extra)
+    const lines = ['']
+    const put = (s, cls) => s.split('\n').forEach((piece, i) => {
+      if (i) lines.push('')
+      if (piece) lines[lines.length - 1] += cls === 'id' ? ident(piece, '') : wrap(piece, cls)
+    })
+    let last = 0
+    for (const m of text.matchAll(re)) {
+      put(text.slice(last, m.index))
+      put(m[0], m[1] ? 'c' : m[2] ? 's' : m[3] ? 'n' : isKw(m[4]) ? 'k' : 'id')
+      last = m.index + m[0].length
+    }
+    put(text.slice(last))
+    return lines
+  }
+
+  const HUES = ['teal', 'magenta', 'amber', 'green', 'blue', 'red', 'violet']
+  const hueStyle = hue => HUES.includes(hue) ? ` style="--cat:var(--vx-${hue})"` : ''
+
+  // ---- <vx-code>: a listing split into chunks, each beside its explanation ----
+  class VxCode extends HTMLElement {
+    static observedAttributes = ['active']
+    connectedCallback() { if (!this._built) { this._built = true; this.build() } }
+    attributeChangedCallback() { if (this._built) this.applyActive() }
+
+    build() {
+      const columns = (this.getAttribute('columns') || 'code note').trim().split(/\s+/)
+      const langs = (this.getAttribute('lang') || '').trim().split(/\s+/)
+      const heads = this.hasAttribute('heads') ? this.getAttribute('heads').split('|') : null
+      const extra = this.getAttribute('keywords')
+      const { legend, chunks } = parseListing(source(this))
+      // Build-time tokens, one list of lines per code column (null where the language had no grammar).
+      let tokens = []
+      const holder = this.querySelector(':scope > script[data-vx-tokens]')
+      if (holder) try { tokens = JSON.parse(holder.textContent).cols || [] } catch { /* fall back */ }
+      const extraSet = new Set((extra || '').split(/\s+/).filter(Boolean))
+      const cursors = []
+      const hueOf = cat => (legend.find(l => l.key === cat) || { hue: cat }).hue
+      const counters = columns.map(() => Number(this.getAttribute('start') || 1))
+      const grid = columns.map(c => c === 'code' ? `minmax(0,${columns.length > 2 ? 1.2 : 1.5}fr)` : 'minmax(0,1fr)').join(' ')
+
+      let html = ''
+      if (legend.length) html += `<div class="vx-legend">${legend.map(l => `<span${hueStyle(l.hue)}><i></i>${inline(l.label)}</span>`).join('')}</div>`
+      html += `<div class="vx-listing" role="group" style="--vx-cols:${grid}">`
+      if (heads) html += `<div class="vx-row vx-heads">${columns.map((_, i) => `<div class="vx-cell">${esc((heads[i] || '').trim())}</div>`).join('')}</div>`
+      chunks.forEach((chunk, n) => {
+        let codeIndex = 0, tagged = false
+        html += `<div class="vx-row" data-n="${n + 1}" data-id="${esc(chunk.id)}"${hueStyle(hueOf(chunk.cat))}>`
+        columns.forEach((kind, i) => {
+          const lines = chunk.cells[i] || []
+          if (kind === 'code') {
+            const pre = tokens[codeIndex]
+            const at = cursors[codeIndex] || 0
+            const rendered = !lines.length ? []
+              : pre ? lines.map((_, k) => renderTokens(pre[at + k] || [], w => extraSet.has(w)))
+              : highlight(lines.join('\n'), langs[Math.min(codeIndex, langs.length - 1)] || '', extra)
+            cursors[codeIndex] = at + lines.length
+            codeIndex++
+            html += `<div class="vx-cell vx-codecell" data-col="${codeIndex}">${rendered.map((l, k) => `<span class="vx-l" data-n="${counters[i]++}" data-k="${k + 1}">${l}</span>`).join('')}</div>`
+          } else {
+            const tag = !tagged && chunk.tag ? `<span class="vx-tag">${inline(chunk.tag)}</span>` : ''
+            tagged = true
+            html += `<div class="vx-cell vx-note">${tag}${paragraphs(lines)}</div>`
+          }
+        })
+        html += '</div>'
+      })
+      this.innerHTML = html + '</div>'
+      this.applyActive()
+    }
+
+    // active="id other:3-5 third:2,4@2": chunk ids or numbers, optionally with lines counted
+    // inside the chunk, optionally limited to the nth code column.
+    applyActive() {
+      const wanted = (this.getAttribute('active') || '').trim().split(/\s+/).filter(Boolean).map(spec => {
+        const [, key, list, col] = spec.match(/^(.*?)(?::([\d,-]+))?(?:@(\d+))?$/)
+        let lines = null
+        if (list) {
+          lines = new Set()
+          for (const part of list.split(',')) {
+            const [from, to = from] = part.split('-').map(Number)
+            for (let k = from; k <= to; k++) lines.add(k)
+          }
+        }
+        return { key, lines, col }
+      })
+      let first = null
+      for (const row of this.querySelectorAll('.vx-row[data-n]')) {
+        const hits = wanted.filter(w => w.key === row.dataset.n || (row.dataset.id && w.key === row.dataset.id))
+        const byLine = hits.filter(h => h.lines)
+        row.classList.toggle('is-active', hits.length > 0)
+        row.classList.toggle('has-lines', byLine.length > 0)
+        if (byLine.length || row.querySelector('.is-line')) {
+          for (const l of row.querySelectorAll('.vx-l')) {
+            l.classList.toggle('is-line', byLine.some(h => (!h.col || h.col === l.parentNode.dataset.col) && h.lines.has(Number(l.dataset.k))))
+          }
+        }
+        if (hits.length && !first) first = row
+      }
+      this.classList.toggle('has-active', !!first)
+      if (first && this._scroll) {
+        // Keep the focus inside the part of the viewport a docked <vx-steps> panel leaves free; move only when needed.
+        const panel = document.querySelector('vx-steps')
+        const inset = panel && panel.insets ? panel.insets() : { top: 0, bottom: 0 }
+        const top = 12 + inset.top, bottom = innerHeight - 12 - inset.bottom
+        let r = first.getBoundingClientRect(), lead = 0
+        const line = first.querySelector('.is-line')
+        if (line && r.height > bottom - top) { r = line.getBoundingClientRect(); lead = 48 }
+        if (r.top < top || r.bottom > bottom) scrollBy({ top: r.top - top - lead, behavior: 'smooth' })
+      }
+      this._scroll = false
+    }
+
+    // Called by <vx-steps>: a step's focus="id other-id" picks the active chunks.
+    vxStep({ step, initial }) {
+      this._scroll = !initial
+      const focus = step.getAttribute('focus')
+      if (focus) this.setAttribute('active', focus); else this.removeAttribute('active')
+    }
+  }
+
+  // ---- <vx-trace>: a table of values, one row per moment; the current row is marked ----
+  // view="wave" draws the same table as a timing diagram: one lane per column, one slot per row.
+  let traceCount = 0
+  const plain = s => s.replace(/[`*^]/g, '')
+  class VxTrace extends HTMLElement {
+    static observedAttributes = ['row', 'view']
+    connectedCallback() { if (!this._built) { this._built = true; this.build() } }
+    attributeChangedCallback(name) { if (this._built) { if (name === 'view') this.applyView(); else this.applyRow() } }
+
+    build() {
+      const rows = source(this).split('\n').filter(l => l.trim()).map(l => l.split('|').map(c => c.trim()))
+      const [head, ...body] = rows
+      this._head = head
+      this._body = body
+      this._syms = []
+      const caption = this.getAttribute('caption')
+      this.innerHTML = `<div class="vx-trace-top">${caption ? `<div class="vx-trace-caption">${inline(caption)}</div>` : ''}<button type="button" class="vx-trace-view"></button></div>`
+        + '<div class="vx-trace-wrap vx-trace-table"><table>'
+        + `<thead><tr>${head.map(h => `<th scope="col">${inline(h)}</th>`).join('')}</tr></thead><tbody>`
+        + body.map((r, i) => `<tr>${r.map((c, j) => `<td${i && j && body[i - 1][j] !== c ? ' class="is-changed"' : ''}>${inline(c)}</td>`).join('')}</tr>`).join('')
+        + '</tbody></table></div><div class="vx-trace-wrap vx-trace-wave" hidden></div>'
+      this.querySelector('.vx-trace-view').addEventListener('click', () => {
+        this.setAttribute('view', this.getAttribute('view') === 'wave' ? 'table' : 'wave')
+      })
+      this.applyView()
+    }
+
+    applyView() {
+      const wave = this.getAttribute('view') === 'wave'
+      this.querySelector('.vx-trace-table').hidden = wave
+      this.querySelector('.vx-trace-wave').hidden = !wave
+      const button = this.querySelector('.vx-trace-view')
+      button.textContent = wave ? 'Table' : 'Waveform'
+      button.setAttribute('aria-label', wave ? 'Show as table' : 'Show as waveform')
+      if (wave && !this._wave) this.drawWave()
+      this.applyRow()
+    }
+
+    // Columns holding only 0 and 1 become a level line; anything else becomes a bus,
+    // one box per run of equal values, labelled in its first slot. clock="name" adds a clock lane with one period per row.
+    drawWave() {
+      const head = this._head, body = this._body, n = body.length
+      const lanes = head.slice(1).map((h, j) => {
+        const vals = body.map(r => r[j + 1] ?? '')
+        return { name: plain(h), sym: this._syms[j + 1], vals, bit: vals.every(v => v === '0' || v === '1') }
+      })
+      const clock = this.getAttribute('clock')
+      if (clock) lanes.unshift({ name: clock, clock: true, vals: [] })
+      const CH = 7, LH = 28, TOP = 22
+      const longest = Math.max(...body.map(r => plain(r[0] || '').length), ...lanes.filter(l => !l.bit).flatMap(l => l.vals.map(v => plain(v).length)))
+      const cw = Math.min(150, Math.max(46, 18 + CH * longest))
+      const gutter = 16 + CH * Math.max(...lanes.map(l => l.name.length))
+      const W = gutter + cw * n + 2, H = TOP + LH * lanes.length + 4
+      const id = 'vx-wave-' + ++traceCount
+      let grid = '', labels = '', names = '', signals = ''
+      for (let i = 0; i <= n; i++) grid += `M${gutter + i * cw} ${TOP - 4}V${H}`
+      body.forEach((r, i) => { labels += `<text class="vx-wave-t" x="${gutter + (i + .5) * cw}" y="13" text-anchor="middle">${esc(plain(r[0] || ''))}</text>` })
+      lanes.forEach((lane, k) => {
+        const y = TOP + k * LH, hi = y + 5, lo = y + LH - 6, mid = (hi + lo) / 2
+        names += `<text class="vx-wave-name" x="${gutter - 10}" y="${mid + 4}" text-anchor="end"${lane.sym ? ` data-s="${esc(lane.sym)}"` : ''}>${esc(lane.name)}</text>`
+        if (lane.clock) {
+          let d = `M${gutter} ${lo}`
+          for (let i = 0; i < n; i++) d += `V${hi}H${gutter + (i + .5) * cw}V${lo}H${gutter + (i + 1) * cw}`
+          signals += `<path class="vx-wave-clk" d="${d}"/>`
+        } else if (lane.bit) {
+          const level = v => v === '1' ? hi : lo
+          let d = `M${gutter} ${level(lane.vals[0])}`
+          lane.vals.forEach((v, i) => { d += `${i && v !== lane.vals[i - 1] ? `V${level(v)}` : ''}H${gutter + (i + 1) * cw}` })
+          signals += `<path class="vx-wave-bit" d="${d}"/>`
+        } else {
+          for (let s = 0, e; s < n; s = e) {
+            for (e = s + 1; e < n && lane.vals[e] === lane.vals[s]; e++);
+            const x1 = gutter + s * cw, x2 = gutter + e * cw
+            signals += `<path class="vx-wave-bus" d="M${x1} ${mid}L${x1 + 4} ${hi}H${x2 - 4}L${x2} ${mid}L${x2 - 4} ${lo}H${x1 + 4}Z"/>`
+              + `<text x="${x1 + cw / 2}" y="${mid + 4}" text-anchor="middle">${esc(plain(lane.vals[s]))}</text>`
+          }
+        }
+      })
+      // The mask dims everything after the current row without knowing the colour behind it.
+      this.querySelector('.vx-trace-wave').innerHTML = `<svg class="vx-wave" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Waveform of the same values">`
+        + `<mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#fff"/><rect class="vx-wave-future" y="0" height="${H}" width="0" fill="#000" fill-opacity=".7"/></mask>`
+        + `<rect class="vx-wave-now" y="0" height="${H}" width="${cw}" visibility="hidden"/><path class="vx-wave-grid" d="${grid}"/>${names}`
+        + `<g mask="url(#${id})">${labels}${signals}</g></svg>`
+      this._wave = { gutter, cw, W }
+    }
+
+    applyRow() {
+      const row = Number(this.getAttribute('row')) || 0
+      this.querySelectorAll('tbody tr').forEach((tr, i) => {
+        tr.classList.toggle('is-current', row === i + 1)
+        tr.classList.toggle('is-future', row > 0 && i + 1 > row)
+      })
+      if (!this._wave || this.getAttribute('view') !== 'wave') return
+      const { gutter, cw, W } = this._wave
+      const now = this.querySelector('.vx-wave-now'), future = this.querySelector('.vx-wave-future')
+      now.setAttribute('visibility', row ? 'visible' : 'hidden')
+      now.setAttribute('x', gutter + (row - 1) * cw)
+      future.setAttribute('x', row ? gutter + row * cw : W)
+      future.setAttribute('width', row ? Math.max(0, W - gutter - row * cw) : 0)
+      const wrap = this.querySelector('.vx-trace-wave'), x = gutter + (row - 1) * cw
+      if (row && (x - gutter < wrap.scrollLeft || x + cw > wrap.scrollLeft + wrap.clientWidth)) wrap.scrollLeft = x - gutter
+    }
+
+    vxStep({ step }) {
+      const row = step.getAttribute('row')
+      if (row) this.setAttribute('row', row); else this.removeAttribute('row')
+    }
+  }
+
+  // ---- <vx-steps for="id id">: steps through <vx-step> children and drives the named targets ----
+  // The panel docks to any edge, resizes by its grip and collapses to its bar; the choice is remembered.
+  const DOCKS = ['top', 'right', 'bottom', 'left']
+  const narrow = matchMedia('(max-width:820px)')
+  class VxSteps extends HTMLElement {
+    connectedCallback() {
+      if (this._built) return
+      this._built = true
+      this.steps = [...this.querySelectorAll(':scope > vx-step')]
+      this.index = 0
+      const body = document.createElement('div')
+      body.className = 'vx-steps-body'
+      body.append(...this.childNodes)
+      const bar = document.createElement('div')
+      bar.className = 'vx-steps-bar'
+      bar.innerHTML = '<button type="button" data-d="-1" aria-label="Previous step">←</button>'
+        + '<span class="vx-count" aria-live="polite"></span>'
+        + '<button type="button" data-d="1" aria-label="Next step">→</button>'
+        + '<span class="vx-steps-title"></span><span class="vx-steps-hint">← → keys step</span>'
+        + '<button type="button" class="vx-steps-toggle" aria-expanded="true"></button>'
+        + `<span class="vx-dock" role="group" aria-label="Panel position">${DOCKS.map(d => `<button type="button" data-dock="${d}" aria-label="Dock ${d}" title="Dock ${d}"><i></i></button>`).join('')}</span>`
+        + '<button type="button" class="vx-steps-fold"><i></i></button>'
+      const grip = document.createElement('div')
+      grip.className = 'vx-steps-grip'
+      grip.tabIndex = 0
+      grip.setAttribute('role', 'separator')
+      grip.setAttribute('aria-label', 'Resize panel')
+      grip.title = 'Drag to resize; double-click to reset'
+      this.append(bar, body, grip)
+      this.bar = bar
+
+      // Compact: only the current trace row shows, so the pinned panel stays short on small screens.
+      const toggle = bar.querySelector('.vx-steps-toggle')
+      const setCompact = on => {
+        this.classList.toggle('is-compact', on)
+        toggle.setAttribute('aria-expanded', String(!on))
+        toggle.textContent = on ? 'Show all' : 'Show less'
+      }
+      setCompact(narrow.matches)
+
+      this.prefs = { dock: DOCKS.includes(this.getAttribute('dock')) ? this.getAttribute('dock') : 'top', collapsed: false, ...store.get('vx-steps') }
+      const save = () => { store.set('vx-steps', this.prefs); this.layout() }
+      bar.addEventListener('click', e => {
+        const b = e.target.closest('button')
+        if (!b) return
+        if (b === toggle) setCompact(!this.classList.contains('is-compact'))
+        else if (b.dataset.dock) { this.prefs.dock = b.dataset.dock; save() }
+        else if (b.classList.contains('vx-steps-fold')) { this.prefs.collapsed = !this.prefs.collapsed; save() }
+        else this.go(this.index + Number(b.dataset.d))
+      })
+
+      // Resizing: the grip sits on the panel's inner edge; its distance from the docked edge is the size.
+      const measure = e => {
+        const r = this.getBoundingClientRect()
+        return { top: e.clientY - r.top, bottom: r.bottom - e.clientY, left: e.clientX - r.left, right: r.right - e.clientX }[this.dataset.dock]
+      }
+      const resize = size => {
+        const side = this.side
+        const max = side ? innerWidth * .6 : innerHeight * .85
+        this.prefs[side ? 'w' : 'h'] = Math.round(Math.max(side ? 240 : 90, Math.min(max, size)))
+        this.layout()
+      }
+      grip.addEventListener('pointerdown', e => {
+        e.preventDefault()
+        grip.setPointerCapture(e.pointerId)
+        const move = ev => resize(measure(ev))
+        const up = () => { grip.removeEventListener('pointermove', move); store.set('vx-steps', this.prefs) }
+        grip.addEventListener('pointermove', move)
+        grip.addEventListener('pointerup', up, { once: true })
+        grip.addEventListener('pointercancel', up, { once: true })
+      })
+      grip.addEventListener('dblclick', () => { delete this.prefs[this.side ? 'w' : 'h']; save() })
+      grip.addEventListener('keydown', e => {
+        const grow = { top: 'ArrowDown', bottom: 'ArrowUp', left: 'ArrowRight', right: 'ArrowLeft' }[this.dataset.dock]
+        const shrink = { top: 'ArrowUp', bottom: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' }[this.dataset.dock]
+        if (e.key !== grow && e.key !== shrink) return
+        e.preventDefault()
+        const r = this.getBoundingClientRect()
+        resize((this.side ? r.width : r.height) + (e.key === grow ? 24 : -24))
+        store.set('vx-steps', this.prefs)
+      })
+
+      this._key = e => {
+        if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return
+        if (e.target.closest && e.target.closest('input,textarea,select,[contenteditable],.vx-steps-grip')) return
+        if (e.key === 'ArrowRight') { e.preventDefault(); this.go(this.index + 1) }
+        if (e.key === 'ArrowLeft') { e.preventDefault(); this.go(this.index - 1) }
+      }
+      document.addEventListener('keydown', this._key)
+      this._layout = () => this.layout()
+      narrow.addEventListener('change', this._layout)
+      // A fixed panel is out of the flow, so the page reserves room for it: its live size goes to CSS.
+      this._observer = new ResizeObserver(() => this.reserve())
+      this._observer.observe(this)
+      this.layout()
+
+      // Deep link: #step=4 opens on that step, and stepping keeps the address current.
+      const fromHash = () => { const m = /(?:^#|&)step=(\d+)/.exec(location.hash); return m ? Number(m[1]) - 1 : null }
+      this._hash = () => { const i = fromHash(); if (i !== null && i !== this.index) this.go(i, false, true) }
+      addEventListener('hashchange', this._hash)
+      const start = fromHash()
+      this.go(start || 0, !start, true)
+    }
+
+    disconnectedCallback() {
+      document.removeEventListener('keydown', this._key)
+      narrow.removeEventListener('change', this._layout)
+      removeEventListener('hashchange', this._hash)
+      this._observer.disconnect()
+      delete root.dataset.vxDock
+    }
+
+    get side() { return this.dataset.dock === 'left' || this.dataset.dock === 'right' }
+
+    layout() {
+      const { prefs } = this
+      // Side docks need width; a narrow screen falls back to the top.
+      const dock = narrow.matches && (prefs.dock === 'left' || prefs.dock === 'right') ? 'top' : DOCKS.includes(prefs.dock) ? prefs.dock : 'top'
+      this.dataset.dock = dock
+      root.dataset.vxDock = dock
+      const size = prefs[this.side ? 'w' : 'h']
+      if (size) this.style.setProperty('--vx-size', size + 'px'); else this.style.removeProperty('--vx-size')
+      this.classList.toggle('is-collapsed', !!prefs.collapsed)
+      for (const b of this.bar.querySelectorAll('[data-dock]')) b.setAttribute('aria-pressed', String(b.dataset.dock === dock))
+      const fold = this.bar.querySelector('.vx-steps-fold')
+      fold.setAttribute('aria-expanded', String(!prefs.collapsed))
+      fold.setAttribute('aria-label', prefs.collapsed ? 'Expand panel' : 'Collapse panel')
+      fold.title = prefs.collapsed ? 'Expand panel' : 'Collapse panel'
+      this.querySelector('.vx-steps-grip').setAttribute('aria-orientation', this.side ? 'vertical' : 'horizontal')
+      this.reserve()
+    }
+
+    reserve() {
+      const r = this.getBoundingClientRect()
+      root.style.setProperty('--vx-dock-px', Math.ceil(this.side ? r.width : r.height) + 'px')
+    }
+
+    // How much of the viewport the panel covers at the top and bottom, for scrolling a focus into view.
+    insets() {
+      const r = this.getBoundingClientRect(), dock = this.dataset.dock
+      return {
+        top: dock === 'top' && getComputedStyle(this).position === 'sticky' ? Math.max(0, r.bottom) : 0,
+        bottom: dock === 'bottom' ? Math.max(0, innerHeight - r.top) : 0,
+      }
+    }
+
+    go(i, initial = false, silent = false) {
+      if (!this.steps.length) return
+      this.index = Math.max(0, Math.min(this.steps.length - 1, i))
+      const step = this.steps[this.index]
+      this.steps.forEach(s => { s.hidden = s !== step })
+      this.bar.querySelector('.vx-count').textContent = `${this.index + 1} / ${this.steps.length}`
+      this.bar.querySelector('.vx-steps-title').textContent = step.getAttribute('title') || ''
+      this.bar.querySelector('[data-d="-1"]').disabled = this.index === 0
+      this.bar.querySelector('[data-d="1"]').disabled = this.index === this.steps.length - 1
+      // replaceState, not location.hash: stepping should not fill the back-button history.
+      if (!silent) try { history.replaceState(null, '', this.index ? `#step=${this.index + 1}` : location.pathname + location.search) } catch { /* sandboxed frame */ }
+      const detail = { index: this.index + 1, step, initial }
+      for (const id of (this.getAttribute('for') || '').split(/\s+/).filter(Boolean)) {
+        const target = document.getElementById(id)
+        if (target && target.vxStep) target.vxStep(detail)
+      }
+      // Page-specific visuals can listen for this instead of implementing vxStep.
+      this.dispatchEvent(new CustomEvent('vx-step', { bubbles: true, detail }))
+    }
+  }
+
+  customElements.define('vx-code', VxCode)
+  customElements.define('vx-trace', VxTrace)
+  customElements.define('vx-steps', VxSteps)
+
+  // ---- theme: follows the system until the reader picks light or dark ----
+  {
+    const THEMES = ['auto', 'light', 'dark']
+    let theme = store.get('vx-theme')
+    if (!THEMES.includes(theme)) theme = root.dataset.theme || 'auto'
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'vx-theme'
+    const apply = () => {
+      if (theme === 'auto') delete root.dataset.theme; else root.dataset.theme = theme
+      button.textContent = `Theme: ${theme[0].toUpperCase()}${theme.slice(1)}`
+    }
+    button.addEventListener('click', () => { theme = THEMES[(THEMES.indexOf(theme) + 1) % 3]; store.set('vx-theme', theme); apply() })
+    apply()
+    const host = document.querySelector('.vx-header') || document.querySelector('.vx-page')
+    if (host) host.prepend(button)
+  }
+
+  // ---- symbol linking: point at a name to mark it everywhere - listings, notes, steps, traces ----
+  {
+    const counts = new Map()
+    const bump = name => counts.set(name, (counts.get(name) || 0) + 1)
+    for (const el of document.querySelectorAll('.vx-id')) bump(el.dataset.s)
+    const inCode = new Set(counts.keys())
+    // `code` spans in notes, steps and prose: link the names that also occur in a listing.
+    for (const code of document.querySelectorAll('code')) {
+      if (code.children.length || code.closest('.vx-codecell,pre')) continue
+      const text = code.textContent
+      let html = '', last = 0, any = false
+      for (const m of text.matchAll(IDENT)) {
+        if (!inCode.has(m[0])) continue
+        html += esc(text.slice(last, m.index)) + ident(m[0], '')
+        last = m.index + m[0].length
+        any = true
+        bump(m[0])
+      }
+      if (any) code.innerHTML = html + esc(text.slice(last))
+    }
+    // A trace column headed by a known name: the heading links, and its cells light up with it.
+    for (const trace of document.querySelectorAll('vx-trace')) {
+      trace.querySelectorAll('th').forEach((th, j) => {
+        const name = th.textContent.trim()
+        if (!inCode.has(name)) return
+        if (!th.querySelector('.vx-id')) { th.innerHTML = ident(name, ''); bump(name) }
+        trace._syms[j] = name
+        for (const tr of trace.querySelectorAll('tbody tr')) if (tr.children[j]) tr.children[j].dataset.s = name
+      })
+      if (trace._wave) { trace.drawWave(); trace.applyRow() }
+    }
+    // A name seen once has nothing to link to.
+    for (const el of document.querySelectorAll('.vx-id')) {
+      if (counts.get(el.dataset.s) < 2) { el.classList.remove('vx-id'); el.removeAttribute('data-s') }
+    }
+
+    let hover = null, pinned = null, shown = null
+    const show = () => {
+      const name = hover || pinned
+      if (name === shown) return
+      shown = name
+      for (const el of document.querySelectorAll('.is-linked')) el.classList.remove('is-linked')
+      if (name) for (const el of document.querySelectorAll(`[data-s="${CSS.escape(name)}"]`)) el.classList.add('is-linked')
+    }
+    const symbolAt = e => { const el = e.target.closest && e.target.closest('.vx-id,.vx-wave-name[data-s]'); return el ? el.dataset.s : null }
+    // While scrolling, only remember what is under the pointer; mark it once the page is still.
+    document.addEventListener('pointerover', e => { hover = symbolAt(e); if (!scrolling) show() })
+    scrollEnd.add(show)
+    // Click pins a name (so it works by touch and survives stepping); click elsewhere or Escape releases it.
+    document.addEventListener('click', e => {
+      const name = symbolAt(e)
+      if (name) pinned = pinned === name ? null : name
+      else if (!e.target.closest('button,a,.vx-steps-grip')) pinned = null
+      shown = undefined
+      show()
+    })
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') { pinned = null; show() } })
+    document.addEventListener('vx-step', () => { shown = undefined; requestAnimationFrame(show) })
+  }
+})()
+</script>
+<script>
+function sim(o){ // o: mode 'credit'|'ready', F,R,D,reserve,N, rdy(t)
+  var F=o.F,R=o.R,D=o.D,N=o.N,send=[],pop=[],rows=[],credits=D,occ=0,lost=0,deliv=0,peak=0,rdyh=[];
+  function at(a,i){return i>=0?a[i]:0;}
+  for(var t=0;t<N;t++){
+    var ready = occ < D-(o.reserve||0) ? 1:0; rdyh[t]=ready;
+    var seen = o.mode==='credit' ? null : (R===0?ready:(t-R>=0?rdyh[t-R]:0));
+    var s = o.mode==='credit' ? (credits>0?1:0) : seen;
+    send[t]=s;
+    var arr = F===0 ? s : at(send,t-F);
+    var p = (occ>0 && o.rdy(t))?1:0; pop[t]=p;
+    var fl=0; for(var i=1;i<=F;i++) fl+=at(send,t-i);
+    var cf=0; for(var j=1;j<=R;j++) cf+=at(pop,t-j);
+    var crIn = R===0 ? p : at(pop,t-R);
+    var lostNow=0, nocc=occ-p+arr; if(nocc>D){lostNow=nocc-D;nocc=D;lost+=lostNow;}
+    rows.push({t:t+1,credits:credits,seen:seen,send:s,fly:fl,arr:arr,occ:occ,mr:o.rdy(t)?1:0,pop:p,cfly:cf,crIn:crIn,lost:lostNow,sum:credits+fl+occ+cf});
+    deliv+=p; if(occ>peak)peak=occ;
+    occ=nocc; if(o.mode==='credit') credits=credits-s+crIn;
+  }
+  return {rows:rows,lost:lost,deliv:deliv,peak:peak};
+}
+
+(function(){
+  var $=function(i){return document.getElementById(i);};
+  var iM=$('i-m'),iC=$('i-c'),iF=$('i-f'),iR=$('i-r'),iD=$('i-d');
+  function render(){
+    var F=+iF.value,R=+iR.value,D=+iD.value,m=iM.value,credit=m==='credit',res=m==='r1'?F+R:0;
+    $('o-f').textContent=F; $('o-r').textContent=R; $('o-d').textContent=D+(D===1?' word':' words');
+    var stall=iC.value==='stall', rdy=function(t){return stall?!(t>=8&&t<=17):true;};
+    var o=sim({mode:credit?'credit':'ready',F:F,R:R,D:D,reserve:res,N:32,rdy:rdy});
+    var L=sim({mode:credit?'credit':'ready',F:F,R:R,D:D,reserve:res,N:400,rdy:function(){return true;}});
+    var tp=0; L.rows.slice(200).forEach(function(x){tp+=x.pop;}); tp/=200;
+    var h='<thead><tr><th>Cycle</th>'; o.rows.forEach(function(x){h+='<th>'+x.t+'</th>';}); h+='</tr></thead><tbody>';
+    function row(name,f){h+='<tr><td>'+name+'</td>'; o.rows.forEach(function(x){var c=f(x); h+='<td class="'+c[1]+(x.mr?'':' st')+'">'+c[0]+'</td>';}); h+='</tr>';}
+    function bit(v){return [v,v?'hi':'lo'];}
+    if(credit) row('credits',function(x){return [x.credits,x.credits?'':'z'];});
+    else row('ready, as the sender sees it',function(x){return bit(x.seen);});
+    row('send',function(x){return bit(x.send);});
+    row('words on the wire',function(x){return [x.fly,x.fly?'':'lo'];});
+    row('words in buffer',function(x){return [x.occ,x.occ>=D?'full':x.occ?'':'lo'];});
+    row('pop',function(x){return bit(x.pop);});
+    if(credit) row('credits on the way back',function(x){return [x.cfly,x.cfly?'':'lo'];});
+    row('words lost',function(x){return [x.lost,x.lost?'bad':'lo'];});
+    h+='</tbody>'; $('sim').innerHTML=h;
+    var rt=F+R+2;
+    $('stats').innerHTML='<div><small>Words lost</small><b class="'+(o.lost?'bad':'')+'">'+o.lost+'</b><span>in the 32 cycles shown</span></div>'
+      +'<div><small>Throughput</small><b>'+tp.toFixed(2)+'</b><span>words per cycle, consumer never stalling</span></div>'
+      +'<div><small>Peak in buffer</small><b>'+o.peak+' / '+D+'</b><span>shaded columns: consumer stalled</span></div>'
+      +(credit?'<div><small>Credit round trip</small><b>'+rt+' cycles</b><span>'+F+' + '+R+' + 2</span></div>':'<div><small>Reserve</small><b>'+res+' slots</b><span>ready while fewer than '+Math.max(0,D-res)+' stored</span></div>');
+    var v=$('verdict'),c='',t;
+    if(credit){
+      if(D>=rt) t='<b>Full speed, nothing lost.</b> The depth covers the '+rt+'-cycle round trip, so a credit is always at the sender when it wants one.';
+      else {c=' warn'; t='<b>Correct but throttled to '+D+' word'+(D===1?'':'s')+' every '+rt+' cycles.</b> '+(D===1?'The only credit is':'All '+D+' credits are')+' spent before the first returns. Raise the depth to '+rt+' for full speed; no other change is needed anywhere.';}
+    } else if(o.lost){c=' bad'; t='<b>'+o.lost+' word'+(o.lost===1?'':'s')+' overwritten.</b> When the buffer filled, the receiver drove <code>ready</code> low, but the sender went on seeing the old value for '+R+' cycle'+(R===1?'':'s')+' and '+F+' word'+(F===1?' was':'s were')+' already on the wire.';}
+    else if(m==='r1'&&D<=res){c=' bad'; t='<b>Never ready.</b> The reserve of '+res+' slots is the whole buffer or more. This scheme needs a depth above forward + return registers before it moves a single word; credits work at any depth.';}
+    else if(m==='r0'&&F+R>0&&!stall) t='<b>No loss in this run, by luck.</b> The consumer never stalled, so the buffer never filled. Choose the stalling consumer.';
+    else if(m==='r0') t='<b>Nothing lost.</b> With no registers on either wire this is the plain same-cycle handshake, which is correct.';
+    else t='<b>Nothing lost.</b> The receiver stops saying ready while '+res+' slot'+(res===1?' is':'s are')+' still free, enough for every word that can still arrive. Now add a register to either wire and switch back to "buffer not full" to see what the reserve was for.';
+    v.className='verdict'+c; v.innerHTML=t;
+  }
+  [iM,iC,iF,iR,iD].forEach(function(e){e.addEventListener('input',render);e.addEventListener('change',render);}); render();
+})();
+</script>
+</body>
+</html>

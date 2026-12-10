@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AXI-Stream in practice</title>
+<!--kit:head-->
+<style>
+.unit{display:flex;flex-direction:column;gap:22px}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+.pair>div{min-width:0}
+.pair h3{font-size:14.5px;font-weight:600;margin:0 0 6px}
+.lab{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:14px}
+.lab h3{font-size:14.5px;font-weight:600;margin:0}
+.lab .sub{font-size:13.5px;color:var(--muted);margin:2px 0 0;max-width:78ch}
+.ctl{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end}
+.ctl label{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);flex:0 1 280px}
+.ctl input[type=range]{width:100%;accent-color:var(--accent)}
+.ctl output{font:500 13.5px var(--mono);color:var(--ink);text-transform:none;letter-spacing:0}
+.simwrap{overflow-x:auto}
+.sim{border-collapse:collapse;font:13px var(--mono);min-width:640px;width:100%}
+.sim th,.sim td{border:1px solid var(--line);padding:5px 6px;text-align:center}
+.sim th:first-child,.sim td:first-child{text-align:left;color:var(--muted);font-weight:500;white-space:nowrap}
+.sim thead th{color:var(--muted);font-weight:500}
+.sim td.hi{color:var(--vx-teal);font-weight:600}
+.sim td.x{background:color-mix(in srgb,var(--vx-green) 16%,transparent);color:var(--vx-green);font-weight:600}
+.sim td.lo{color:var(--muted)}
+.verdict{border-left:3px solid var(--vx-green);padding:4px 0 4px 12px;font-size:14px;max-width:80ch}
+.verdict b{font-weight:600}
+.lanes{display:grid;grid-template-columns:auto repeat(4,minmax(0,1fr));gap:4px 4px;font:13px var(--mono);align-items:center;max-width:520px}
+.lanes .h{font:600 11px var(--sans);letter-spacing:.04em;text-transform:uppercase;color:var(--muted);text-align:center}
+.lanes .n{color:var(--muted);padding-right:8px;white-space:nowrap;font-family:var(--sans);font-size:12.5px}
+.lanes .c{border:1px solid var(--line);border-radius:5px;padding:6px 0;text-align:center;background:var(--bg)}
+.lanes .c.first{border-color:var(--vx-teal);color:var(--vx-teal);font-weight:600}
+.lanes .c.null{color:var(--muted);border-style:dashed}
+.lanebox{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.lanebox p{margin:0;font-size:13.5px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main class="vx-page">
+
+<header class="vx-header">
+<h1>AXI-Stream in practice</h1>
+<p>AXI-Stream is the valid/ready handshake with a few named side signals that say where packets end and which bytes are real. This page reads those signals, follows one six-byte packet through a width converter, and then sets the same packet on Intel's Avalon streaming interface, which differs in byte order, in how it marks packet ends, and in what <code>ready</code> means. The handshake rules lesson is assumed.</p>
+</header>
+
+<section class="vx-prose">
+<h2>The signals</h2>
+<p>Every name starts with <code>T</code>. Only <code>TVALID</code> is required; the rest are present when the interface needs them. One transfer, an edge with <code>TVALID</code> and <code>TREADY</code> both 1, is also called a <strong>beat</strong>. A <strong>packet</strong> is a run of beats that belong together, such as one Ethernet frame or one line of video.</p>
+</section>
+
+<vx-code id="port" lang="verilog">
+<script type="text/plain">
+§legend hs teal Handshake
+§legend pay amber Payload: travels with each beat
+§legend - - Structural
+§ hs | Handshake
+input  wire        s_axis_tvalid,
+output wire        s_axis_tready,
+§§
+The handshake from the rules lesson, unchanged: the transmitter must not wait for `tready`, and once `tvalid` is high it and every payload signal below must hold until the transfer.
+
+The usual naming is `s_axis_` for a port that receives a stream and `m_axis_` for one that sends. The specification's current words for the two sides are Receiver and Transmitter; older text says slave and master.
+§ pay | Data
+input  wire [31:0] s_axis_tdata,
+§§
+A whole number of bytes, here four. Byte order is fixed by the specification: "The low order bytes of the data bus are the earlier bytes in a data stream." So `tdata[7:0]` is the first byte of this beat and `tdata[31:24]` the last.
+§ pay | Which bytes are real
+input  wire [3:0]  s_axis_tkeep,
+§§
+One bit per byte of `tdata`: `tkeep[x]` goes with `tdata[8x+7:8x]`. A 1 means the byte is part of the stream. A 0 marks a **null byte**, a placeholder that carries nothing and "can be removed from the stream".
+
+Its everyday use is the last beat of a packet whose length is not a multiple of the bus width. Six bytes on a four-byte bus end with `tkeep = 4'b0011`.
+§ pay | Packet boundary
+input  wire        s_axis_tlast,
+§§
+"`TLAST` indicates the boundary of a packet": it is 1 on the final beat. There is no start signal. The specification says so directly: "No explicit signaling of the start of a packet boundary is given in the protocol." The first beat is simply the one after reset or after a `tlast` beat.
+§ pay | Routing and extras
+input  wire [3:0]  s_axis_tdest,
+input  wire [3:0]  s_axis_tid,
+input  wire [0:0]  s_axis_tuser,
+§§
+`tdest` says where the beat is going and `tid` which stream it belongs to, for switches and multiplexers. `tuser` is free for the designer: an error flag, a timestamp, a start-of-frame marker in video.
+
+A further signal, `tstrb`, distinguishes data bytes from "position bytes". It is rarely seen; when absent it equals `tkeep`.
+</script>
+</vx-code>
+
+<section class="vx-prose">
+<h2>One packet through a width converter</h2>
+<p>A width converter joins a narrow stream to a wide one or the reverse. Going from 8 bits to 32 it packs four input beats into one output beat. The packet boundary is where it earns its keep: a packet that ends partway through a wide word must be sent as it stands, with <code>tkeep</code> saying how much of the word is real. Six bytes, <code>11</code> to <code>66</code>, arrive one per cycle; a second packet follows immediately.</p>
+</section>
+
+<div class="unit">
+<vx-steps for="up utrace">
+<vx-step title="Six bytes in, two beats out">
+<p>The input always has a byte ready and the output is always ready, so every cycle is an input transfer. Each row shows the signals during that cycle. <code>m_tdata</code> is written in hexadecimal with the first byte on the right, in bits 7 to 0; <code>x</code> is a byte never written.</p>
+</vx-step>
+<vx-step title="Cycles 1 to 4: filling the lanes" focus="fill:2-4" row="4">
+<p>Each input byte is written into the byte position ("lane") that <code>idx</code> points to, and its <code>m_tkeep</code> bit is set. After three bytes the word reads <code>xx332211</code>. <code>m_tvalid</code> is 0 throughout, so the half-built word is invisible downstream.</p>
+</vx-step>
+<vx-step title="Cycle 5: the first wide beat" focus="fill:5-8" row="5">
+<p>The fourth byte arrived with <code>idx</code> = 3, so the word is complete: <code>m_tvalid</code> is 1 with <code>44332211</code> and <code>m_tkeep</code> = <code>1111</code>. The first byte in, <code>11</code>, is in the low-order lane, as the byte order rule requires.</p>
+</vx-step>
+<vx-step title="Into cycle 6: no pause between words" focus="rdy clr fill:2-4" row="6">
+<p>The output beat is taken in cycle 5, so <code>s_tready</code> stays 1 and byte <code>55</code> is accepted on the same edge, into lane 0 of the next word. <code>m_tkeep</code> restarts at <code>0001</code>. The upper lanes still hold <code>443322</code> from the previous word.</p>
+</vx-step>
+<vx-step title="Cycle 6: tlast arrives early" focus="fill:5-8" row="6">
+<p>Byte <code>66</code> arrives with <code>s_tlast</code> = 1 while <code>idx</code> is only 1. The converter must not wait for two more bytes: they belong to the next packet. <code>s_tlast</code> forces the word out now.</p>
+</vx-step>
+<vx-step title="Cycle 7: a partial beat, flagged" focus="fill:5-8" row="7">
+<p><code>m_tvalid</code> = 1, <code>m_tlast</code> = 1, <code>m_tkeep</code> = <code>0011</code>. Only <code>6655</code> is data. The upper half of <code>m_tdata</code> reads <code>4433</code>, left over from the first beat. Those are null bytes, and their content is whatever was there. A receiver that ignores <code>tkeep</code> would append two stale bytes to the packet.</p>
+</vx-step>
+<vx-step title="Cycle 8: the next packet starts in lane 0" focus="fill:5 clr" row="8">
+<p><code>s_tlast</code> also reset <code>idx</code> to 0, so byte <code>77</code>, the first of the next packet, starts a fresh word. Packets never share a wide beat.</p>
+</vx-step>
+<vx-trace id="utrace" clock="clk" caption="Signals during each cycle. `s_tvalid`, `s_tready` and `m_tready` are 1 throughout">
+<script type="text/plain">
+Cycle | s_tdata | s_tlast | idx | m_tvalid | m_tdata  | m_tkeep | m_tlast
+1     | 11      | 0       | 0   | 0        | xxxxxxxx | 0000    | 0
+2     | 22      | 0       | 1   | 0        | xxxxxx11 | 0001    | 0
+3     | 33      | 0       | 2   | 0        | xxxx2211 | 0011    | 0
+4     | 44      | 0       | 3   | 0        | xx332211 | 0111    | 0
+5     | 55      | 0       | 0   | 1        | 44332211 | 1111    | 0
+6     | 66      | 1       | 1   | 0        | 44332255 | 0001    | 0
+7     | 77      | 0       | 0   | 1        | 44336655 | 0011    | 1
+8     | 88      | 0       | 1   | 0        | 44336677 | 0001    | 0
+</script>
+</vx-trace>
+</vx-steps>
+
+<vx-code id="up" lang="verilog">
+<script type="text/plain">
+§legend in teal Narrow side: 8 bits in
+§legend out magenta Wide side: 32 bits out
+§legend - - Structural
+§ in | Narrow input
+module axis_up_8_32 (
+    input  wire        clk, rst,
+    input  wire        s_tvalid,
+    output wire        s_tready,
+    input  wire [7:0]  s_tdata,
+    input  wire        s_tlast,
+§§
+One byte per beat. With a single byte there is nothing for `tkeep` to say, so the narrow side has none.
+§ out | Wide output
+    output reg         m_tvalid,
+    input  wire        m_tready,
+    output reg  [31:0] m_tdata,
+    output reg  [3:0]  m_tkeep,
+    output reg         m_tlast
+);
+§§
+Four bytes per beat. `m_tkeep` is needed here even though the input had none: converting upwards is what creates partial beats.
+§ #rdy
+    reg  [1:0] idx;                              // lane the next byte fills
+    wire s_xfer = s_tvalid & s_tready;
+    wire m_xfer = m_tvalid & m_tready;
+    assign s_tready = ~m_tvalid | m_tready;
+§§
+The output register doubles as the place where the word is assembled. A byte can be accepted when no finished word is waiting, or when the waiting word is leaving on this edge.
+
+This is the same `ready` equation as the plain stage in the skid buffer lesson, with the same long path. A real converter would follow it with a skid buffer.
+§ out #clr
+    always @(posedge clk) begin
+        if (m_xfer) begin
+            m_tvalid <= 1'b0;
+            m_tkeep  <= 4'b0000;
+            m_tlast  <= 1'b0;
+        end
+§§
+When the finished word is taken, the output goes back to empty. `m_tdata` is not cleared; there is no need, since `m_tkeep` says which lanes count.
+
+The assignments below come later in the same block, so where both apply to the same bit on one edge, they win.
+§ in #fill
+        if (s_xfer) begin
+            m_tdata[8*idx +: 8] <= s_tdata;
+            m_tkeep[idx]        <= 1'b1;
+            idx                 <= s_tlast ? 2'd0 : idx + 2'd1;
+            if (idx == 2'd3 || s_tlast) begin
+                m_tvalid <= 1'b1;
+                m_tlast  <= s_tlast;
+            end
+        end
+§§
+Lines 2 to 4 place the byte: lane `idx` of the word, its keep bit, and the next lane. `8*idx +: 8` selects the eight bits starting at bit `8*idx`.
+
+Lines 5 to 8 decide when the word is finished: when the top lane has just been filled, or when the input said this was the packet's last byte. The second condition is the whole difference between a packet-aware converter and a bare shift register.
+§
+        if (rst) begin
+            m_tvalid <= 1'b0;
+            m_tkeep  <= 4'b0000;
+            m_tlast  <= 1'b0;
+            idx      <= 2'd0;
+        end
+    end
+endmodule
+§§
+Reset clears the control state only: valid, keep, last and the lane counter. `m_tdata` has no reset, following the reset lesson's rule.
+</script>
+</vx-code>
+</div>
+
+<div class="vx-cards">
+<h2>Packet boundaries in practice</h2>
+<div><h3>Count packets on transfers</h3><p><code>tlast</code> means something only on a beat that transfers. A packet counter increments on <code>tvalid &amp; tready &amp; tlast</code>. Using <code>tlast</code> alone counts a stalled last beat once per cycle it waits.</p></div>
+<div><h3>Gaps inside a packet are legal</h3><p><code>tvalid</code> may go low between beats of a packet when the transmitter has nothing yet. What it may not do is withdraw a beat already offered. A receiver that needs a packet without gaps, as many Ethernet MACs do, must be fed from a FIFO that releases a packet only once all of it is stored.</p></div>
+<div><h3>Converting downwards</h3><p>32 to 8 sends the lanes out one at a time, low lane first, skips lanes whose <code>tkeep</code> is 0, and puts <code>tlast</code> on the last kept byte. The specification allows a beat with every keep bit 0 to be dropped only "if TLAST is deasserted": an all-null final beat still carries the boundary.</p></div>
+</div>
+
+<section class="vx-prose">
+<h2>The same packet on Avalon streaming</h2>
+<p>Intel's Avalon streaming interface (Avalon-ST) carries the same information with different conventions. Three matter when the two meet. The first byte of a beat is in the <em>high</em>-order bits by default. The end of a packet is marked with a count of unused bytes instead of a mask, and the start is marked explicitly. And <code>ready</code> may be defined to mean "ready some cycles from now". Here are the six bytes on a 32-bit bus in each protocol.</p>
+</section>
+
+<div class="pair">
+<div class="lanebox">
+<h3>AXI-Stream</h3>
+<div class="lanes">
+<div></div><div class="h">31:24</div><div class="h">23:16</div><div class="h">15:8</div><div class="h">7:0</div>
+<div class="n">beat 1</div><div class="c">44</div><div class="c">33</div><div class="c">22</div><div class="c first">11</div>
+<div class="n">beat 2</div><div class="c null">null</div><div class="c null">null</div><div class="c">66</div><div class="c">55</div>
+</div>
+<p>First byte in the low-order lane. Beat 2: <code>tkeep</code> = <code>0011</code>, <code>tlast</code> = 1.</p>
+</div>
+<div class="lanebox">
+<h3>Avalon-ST, default settings</h3>
+<div class="lanes">
+<div></div><div class="h">31:24</div><div class="h">23:16</div><div class="h">15:8</div><div class="h">7:0</div>
+<div class="n">beat 1</div><div class="c first">11</div><div class="c">22</div><div class="c">33</div><div class="c">44</div>
+<div class="n">beat 2</div><div class="c">55</div><div class="c">66</div><div class="c null">empty</div><div class="c null">empty</div>
+</div>
+<p>First byte in the high-order lane. Beat 1: <code>startofpacket</code> = 1. Beat 2: <code>endofpacket</code> = 1, <code>empty</code> = 2.</p>
+</div>
+</div>
+
+<vx-code id="map" lang="verilog verilog" columns="code code note" heads="AXI4-Stream|Avalon-ST|What differs">
+<script type="text/plain">
+§ | Offer
+tvalid
+§§
+valid
+§§
+AXI: once high, `tvalid` and the payload hold until the transfer. Avalon's text for the plain case is looser: the source "asserts valid whenever the source has valid data", "waits for the sink to capture the data and assert ready", and "can change the data at any time". An AXI receiver may rely on a held word; an Avalon sink may not.
+§ | Backpressure
+tready
+// transfer when tvalid and tready
+// are 1 on the same edge
+§§
+ready
+// readyLatency = 0: the same rule
+// readyLatency = N: ready in cycle n
+//   makes cycle n+N a "ready cycle"
+§§
+Avalon's `ready` has a parameter. With `readyLatency` 0 (the default) it behaves as AXI's. With a larger value the source "may only assert valid and transfer data during ready cycles", which come N cycles after the sink said `ready`. The explorer below shows it.
+
+`readyAllowance` is its companion: "the number of transfers that the sink can capture after ready is deasserted".
+§ | Data and byte order
+tdata[31:0]
+// first byte in tdata[7:0]
+§§
+data[31:0]
+// dataBitsPerSymbol = 8
+// firstSymbolInHighOrderBits = true:
+//   first symbol in data[31:24]
+§§
+Avalon speaks of **symbols**, 8 bits by default, so a symbol is normally a byte. With the default `firstSymbolInHighOrderBits`, "the first-order symbol is driven to the most significant bits".
+
+So the default byte order is the reverse of AXI's. A bridge must swap the lanes end for end, or the Avalon side must be configured with the property false.
+§ | Partial last beat
+tkeep[3:0]
+// a mask: 4'b0011 = two bytes real
+§§
+empty[1:0]
+// a count: 2 = two symbols unused
+// looked at only with endofpacket
+§§
+`empty` "indicates the number of symbols that are empty during the endofpacket cycle", and they "are always the last symbols in data", the low-order ones under the default order.
+
+A mask can describe holes anywhere; a count can only describe a trimmed tail. AMD's own IP uses `tkeep` only for that tail (below), which is what makes conversion possible.
+§ | Packet boundary
+tlast
+// no start marker
+§§
+endofpacket
+startofpacket
+§§
+`endofpacket` is `tlast`. `startofpacket` has no AXI counterpart: going to Avalon it must be generated (the first beat after reset or after a last beat), and going to AXI it is dropped, or checked against that expectation.
+§ | Side information
+tdest, tid
+tuser
+tstrb
+§§
+channel
+error
+// no counterpart to tstrb
+§§
+`channel` is "the channel number for data being transferred on the current cycle", the nearest thing to `tdest`. `error` is a bit mask of error flags for the current beat; AXI designs put such flags in `tuser`.
+</script>
+</vx-code>
+
+<section class="vx-prose">
+<h2>What readyLatency does to the waveform</h2>
+<p>Set the latency and compare the row of ready cycles with the sink's <code>ready</code>. The source always has data.</p>
+</section>
+
+<div class="lab">
+  <div><h3>Ready cycles</h3><p class="sub">One fixed pattern of <code>ready</code> from the sink. A transfer happens in each cycle where <code>valid</code> is 1 and the cycle is a ready cycle.</p></div>
+  <div class="ctl"><label>readyLatency <output id="o-l"></output><input type="range" id="i-l" min="0" max="3" step="1" value="2"></label></div>
+  <div class="simwrap"><table class="sim" id="sim"></table></div>
+  <div class="verdict" id="verdict"></div>
+</div>
+
+<div class="vx-cards">
+<h2>Why Avalon has this parameter</h2>
+<div><h3>It is the registered-ready problem, named</h3><p>A sink whose <code>ready</code> passes through a register is telling the source about the past. Avalon lets the interface declare that delay instead of hiding it. With <code>readyLatency</code> 1 the source acts on last cycle's <code>ready</code>, which is exactly a <code>ready</code> wire with one register on it.</p></div>
+<div><h3>The sink pays in storage, as with credits</h3><p>After the sink drives <code>ready</code> low, transfers continue for <code>readyLatency</code> more cycles. It must have room for them: the "slots held in reserve" scheme from the credit lesson, with the reserve written into the interface definition where a connection tool can check it.</p></div>
+<div><h3>AXI has no equivalent</h3><p>An AXI-Stream receiver gets the same effect with a skid buffer or a FIFO inside it, invisibly. Joining AXI to an Avalon interface with nonzero <code>readyLatency</code> therefore needs a small buffer in the bridge.</p></div>
+</div>
+
+<section class="vx-prose">
+<h2>A bridge from AXI-Stream to Avalon-ST</h2>
+<p>For the simplest case, a 32-bit stream into an Avalon sink with <code>readyLatency</code> 0 and default byte order, the bridge is wiring plus one flop. It assumes the AXI side follows AMD's convention for <code>tkeep</code>.</p>
+</section>
+
+<vx-code id="br" lang="verilog">
+<script type="text/plain">
+§ | Ports
+module axis_to_avst (
+    input  wire        clk, rst,
+    input  wire        s_tvalid,
+    output wire        s_tready,
+    input  wire [31:0] s_tdata,
+    input  wire [3:0]  s_tkeep,
+    input  wire        s_tlast,
+    output wire        av_valid,
+    input  wire        av_ready,
+    output wire [31:0] av_data,
+    output wire        av_startofpacket,
+    output wire        av_endofpacket,
+    output wire [1:0]  av_empty
+);
+§§
+AXI-Stream in, Avalon-ST out.
+§ | Handshake
+    assign av_valid = s_tvalid;
+    assign s_tready = av_ready;
+§§
+With `readyLatency` 0 the two handshakes are the same rule, so the signals connect straight through. In this direction the stricter side is the source: an AXI transmitter holds its word, which is more than an Avalon sink asks.
+§ | Byte order
+    assign av_data = {s_tdata[7:0],   s_tdata[15:8],
+                      s_tdata[23:16], s_tdata[31:24]};
+§§
+The lanes are reversed so the first byte, AXI's low lane, lands in Avalon's high lane.
+
+This reverses the order of bytes within a beat. It does not touch the order of bits within a byte.
+§ | Start of packet
+    reg in_packet;
+    always @(posedge clk)
+        if (rst)                      in_packet <= 1'b0;
+        else if (s_tvalid & s_tready) in_packet <= ~s_tlast;
+    assign av_startofpacket = ~in_packet;
+    assign av_endofpacket   = s_tlast;
+§§
+AXI has no start marker, so one flop remembers whether a packet is under way. It updates on transfers only: after a beat without `tlast` a packet is open; after a `tlast` beat it is closed.
+
+The first beat while `in_packet` is 0 is a start of packet. A one-beat packet has both markers set, which Avalon allows.
+§ | tkeep to empty
+    assign av_empty = s_tkeep[3] ? 2'd0 :
+                      s_tkeep[2] ? 2'd1 :
+                      s_tkeep[1] ? 2'd2 : 2'd3;
+endmodule
+§§
+Counts the trimmed bytes by finding the highest kept lane. `4'b0011` gives 2.
+
+This is only right when the kept bytes are contiguous from lane 0 and at least one is kept. A stream with holes in the middle of a beat, or a final beat that is entirely null, cannot be expressed with `empty` at all and must be repacked first.
+</script>
+</vx-code>
+
+<div class="vx-cards">
+<h2>The other direction, and harder cases</h2>
+<div><h3>Avalon-ST to AXI-Stream</h3><p>Reverse the lanes again; <code>tlast</code> is <code>endofpacket</code>; <code>tkeep</code> is all ones except on the last beat, where the low <code>4 - empty</code> lanes after reversal are kept; drop <code>startofpacket</code>. Because an Avalon source may change an unaccepted word, put a register stage first: it takes each word when offered and holds it itself, as AXI requires.</p></div>
+<div><h3>readyLatency above 0</h3><p>Towards such a sink, the bridge must only send in ready cycles; towards an AXI receiver from such a source, the bridge must absorb up to <code>readyLatency</code> words after driving <code>ready</code> low. Either way it needs a few words of FIFO, sized as in the credit lesson.</p></div>
+<div><h3>Channels and errors</h3><p><code>tdest</code> maps to <code>channel</code> when the widths agree. <code>error</code> has to be given a home in <code>tuser</code> by agreement between the two designs; neither specification defines the mapping.</p></div>
+</div>
+
+<div class="vx-cards">
+<h2>How this meets your tools</h2>
+<div><h3>At work: AMD's conventions</h3><p>AMD's AXI reference guide narrows the specification: "TKEEP is not used in Xilinx endpoint IP for signaling leading or intermediate null bytes", and deasserted keep bits "are only present in a data beat with TLAST asserted". Leaving out <code>tlast</code> "implies a continuous, non-packetized stream". Follow the same narrowing in your own blocks and they will connect to the vendor's.</p></div>
+<div><h3>At work: the vendor's width converter</h3><p>AMD's <code>axis_dwidth_converter</code> behaves like the module on this page at a boundary: "Partial data may be flushed when either the TLAST bit is received or TID/TDEST changes", and "Unassigned bytes are flushed out as null bytes." Ratios that are not whole multiples are done by converting up to the least common multiple and down again.</p></div>
+<div><h3>At home: nothing is supplied</h3><p>Yosys and nextpnr synthesise logic; they ship no interface IP. On the iCEBreaker an AXI-Stream port is simply the signals you declare, and blocks like the converter above are yours to write or to take from an open-source library. That is also why knowing the rules matters more there: no tool checks the protocol for you.</p></div>
+</div>
+
+<div class="vx-cards">
+<h2>Rules to keep</h2>
+<div><h3>1. Read tdata only through tkeep</h3><p>Null bytes hold stale values. Anything that consumes a last beat must apply the mask.</p></div>
+<div><h3>2. tlast ends, nothing starts</h3><p>Track "in a packet" yourself with one flop updated on transfers, and act on <code>tlast</code> only when the beat transfers.</p></div>
+<div><h3>3. Changing width changes tkeep</h3><p>Going wider creates partial beats; a packet boundary flushes the word. Going narrower consumes the mask.</p></div>
+<div><h3>4. Between protocols, check three things</h3><p>Byte order within the beat, how the tail of a packet is described, and what <code>ready</code> means in time.</p></div>
+</div>
+
+<section class="vx-prose">
+<p><strong>What was checked.</strong> Quotations and signal definitions come from Arm's AXI-Stream specification (IHI 0051B), Intel's Avalon Interface Specifications (the Quartus 20.1 edition of 2020, read from a mirror because Intel's current pages could not be fetched), AMD's AXI reference guide (UG1037 v4.0) and the AXI4-Stream infrastructure IP guide (PG085 v3.0), all read for this page. Not confirmed: whether later Avalon editions changed the defaults quoted here (one search result suggested a different <code>readyAllowance</code> default in a newer edition); that AMD's converter drops all-null beats when converting down, which PG085 does not state; and any vendor document on bridging the two protocols. The bridge is derived from the two specifications' rules, not taken from a reference design. The trace was worked by hand from the converter's source; neither module was simulated or synthesised.</p>
+</section>
+
+</main>
+<!--kit:script-->
+<script>
+(function(){
+  var rdy=[1,1,1,0,0,1,1,1,1,0,1,1], N=rdy.length, iL=document.getElementById('i-l');
+  function render(){
+    var L=+iL.value, h='<thead><tr><th>Cycle</th>', n=0, i;
+    document.getElementById('o-l').textContent=L;
+    for(i=1;i<=N;i++) h+='<th>'+i+'</th>'; h+='</tr></thead><tbody>';
+    var rc=[], x=[];
+    for(i=0;i<N;i++){ rc[i]= L===0 ? rdy[i] : (i-L>=0?rdy[i-L]:0); x[i]=rc[i]; if(x[i])n++; }
+    function row(name,a,cls){h+='<tr><td>'+name+'</td>'; a.forEach(function(v){h+='<td class="'+(v?(cls||'hi'):'lo')+'">'+v+'</td>';}); h+='</tr>';}
+    row('ready (from sink)',rdy);
+    row('ready cycle',rc);
+    row('valid (from source)', L===0 ? rdy.map(function(){return 1;}) : rc);
+    row('transfer',x,'x');
+    h+='</tbody>'; document.getElementById('sim').innerHTML=h;
+    document.getElementById('verdict').innerHTML = L===0
+      ? '<b>Latency 0: a ready cycle is a cycle with ready high.</b> The source keeps <code>valid</code> high and waits. In cycles 4, 5 and 10 the word is offered and not taken, as in AXI-Stream.'
+      : '<b>Latency '+L+': every ready cycle is '+L+' cycle'+(L===1?'':'s')+' after the ready that caused it.</b> The source may not assert <code>valid</code> outside ready cycles, so <code>valid</code> itself goes low. The sink drove <code>ready</code> low in cycle 4, and '+L+' more transfer'+(L===1?'':'s')+' arrived afterwards, in cycle'+(L===1?' 4':'s 4 to '+(3+L))+'. The sink needs room for '+(L===1?'it':'them')+'.';
+  }
+  iL.addEventListener('input',render); render();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reset strategy</title>
+<!--kit:head-->
+<style>
+.unit{display:flex;flex-direction:column;gap:22px}
+.lab{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:14px}
+.lab h3{font-size:14.5px;font-weight:600;margin:0}
+.lab .sub{font-size:13.5px;color:var(--muted);margin:2px 0 0;max-width:78ch}
+.ctl{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end}
+.ctl label{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);flex:1 1 260px}
+.ctl input[type=range]{width:100%;accent-color:var(--accent)}
+.ctl output{font:500 13.5px var(--mono);color:var(--ink);text-transform:none;letter-spacing:0}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{font:inherit;font-size:13.5px;height:34px;padding:0 12px;border:0;background:var(--bg);color:var(--ink);cursor:pointer}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed=true]{background:var(--accent);color:var(--surface)}
+.seg button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.tl{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:7px 12px;align-items:center;font-size:13px}
+.tl .nm{color:var(--muted);white-space:nowrap;font-family:var(--mono)}
+.tl .tr{position:relative;height:20px;background:var(--code);border-radius:3px;overflow:hidden}
+.tl .tr i{position:absolute;top:0;bottom:0;right:0;background:var(--vx-teal);opacity:.85}
+.tl .tr i.late{background:var(--vx-amber)}
+.tl .tr i.unk{background:var(--vx-red)}
+.tl .tr b{position:absolute;top:0;bottom:0;width:0;border-left:1.5px dashed var(--ink);opacity:.55}
+.tl .tr u{position:absolute;top:0;bottom:0;background:var(--vx-red);opacity:.18}
+.tl .v{font-family:var(--mono);white-space:nowrap}
+.tl .v.late{color:var(--vx-amber)}.tl .v.unk{color:var(--vx-red)}
+.tl .ax{position:relative;height:16px;font:11px var(--mono);color:var(--muted)}
+.tl .ax span{position:absolute;transform:translateX(-50%);white-space:nowrap}.tl .ax span:last-child{transform:translateX(-100%)}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12.5px;color:var(--muted)}
+.key span{display:inline-flex;align-items:center;gap:6px}
+.key i{width:14px;height:10px;border-radius:2px;display:inline-block}
+.verdict{border-left:3px solid var(--vx-green);padding:4px 0 4px 12px;font-size:14px;max-width:80ch}
+.verdict.bad{border-color:var(--vx-red)}
+.verdict b{font-weight:600}
+</style>
+</head>
+<body>
+<main class="vx-page">
+
+<header class="vx-header">
+<h1>Reset strategy</h1>
+<p>A reset puts flip-flops into a known state. Three decisions follow: whether a given flop needs one at all, whether it acts on a clock edge or immediately, and how it is let go. The last is the one that causes field failures, and it is a clock domain crossing problem you already know. The page covers both of your toolchains: Vivado at work and Yosys with nextpnr on the iCE40UP5K at home.</p>
+</header>
+
+<section class="vx-prose">
+<h2>Three ways to write a flop</h2>
+<p>Two words first. To <strong>assert</strong> a reset is to drive it to its active level; to <strong>release</strong> it (also "deassert") is to drive it back. A <strong>clock enable</strong> is a flop input that, when 0, makes the flop ignore its clock edge and keep its value; <code>if (en) q &lt;= d;</code> is how you ask for one.</p>
+</section>
+
+<vx-code id="three" lang="verilog verilog" columns="code note" >
+<script type="text/plain">
+§legend sync teal Synchronous: acts on a clock edge
+§legend async magenta Asynchronous: acts at once, no clock needed
+§legend none - No reset
+§ sync #s | Synchronous reset
+always @(posedge clk)
+    if (rst)     q <= 1'b0;
+    else if (en) q <= d;
+§§
+`rst` is only looked at on a rising edge of `clk`. To the timing tools it is ordinary data: a path from whichever flop drives `rst` to this flop, checked for setup and hold like any other.
+
+Xilinx primitive `FDRE` (or `FDSE` when the reset value is 1). iCE40 cell `SB_DFFESR` (`SB_DFFESS` for 1); without the enable, `SB_DFFSR`.
+
+It needs a running clock to take effect, and a reset pulse shorter than a clock period can be missed.
+§ async #a | Asynchronous reset
+always @(posedge clk or posedge arst)
+    if (arst)    q <= 1'b0;
+    else if (en) q <= d;
+§§
+`arst` is in the sensitivity list, so `q` goes to 0 the moment `arst` rises, clock or no clock. That is what you want for a pin that must be safe before the clock starts.
+
+Xilinx `FDCE` (clear) or `FDPE` (preset to 1). iCE40 `SB_DFFER` or `SB_DFFES`; without the enable, `SB_DFFR` or `SB_DFFS`.
+
+Asserting it is safe at any time. Releasing it is not, as the next section shows.
+§ none #n | No reset, initial value
+reg q = 1'b0;
+always @(posedge clk)
+    if (en) q <= d;
+§§
+No reset input at all. The flop still starts in a known state, because an FPGA loads every flop's starting value when it is configured.
+
+On Xilinx the initialiser becomes the flop's `INIT` attribute, applied by the device's global set/reset at the end of configuration. On iCE40 every logic-cell flop wakes up at 0 regardless.
+
+After power-up the only way back to that state is to reconfigure the device.
+</script>
+</vx-code>
+
+<section class="vx-prose">
+<h2>Releasing an asynchronous reset is a clock domain crossing</h2>
+<p>An asynchronous reset comes from outside the clock domain: a button, a power-good signal, a PLL's lock output. When it is released, each flop it feeds sees the release at a slightly different time, because the reset travels over a <strong>net</strong> (the wire from one driver to all its destinations) with a different delay to each. If the release lands near a clock edge, some flops start running on that edge and others on the next. A flop that sees the release too close to the edge can also go metastable, exactly as with any asynchronous input. The requirement that the release arrive clear of the edge has its own names: <strong>recovery</strong> time before the edge and <strong>removal</strong> time after it, the reset's equivalents of setup and hold.</p>
+<p>Move the release time and watch four flops of one state machine.</p>
+</section>
+
+<div class="lab">
+  <div><h3>When does each flop leave reset?</h3><p class="sub">Clock period 10 ns, edges at 10 and 20 ns. The reset reaches the four flops 0.6, 1.4, 2.3 and 3.1 ns after it changes. Recovery 0.3 ns, removal 0.2 ns: the shaded band around each edge.</p></div>
+  <div class="ctl">
+    <label>Reset released at <output id="o-r"></output><input type="range" id="i-r" min="0" max="9.9" step="0.1" value="4"></label>
+    <div class="seg" role="group" aria-label="Reset source"><button type="button" id="m-raw" aria-pressed="true">Raw asynchronous reset</button><button type="button" id="m-sync" aria-pressed="false">Through a reset synchroniser</button></div>
+  </div>
+  <div class="tl" id="tl"></div>
+  <div class="key"><span><i style="background:var(--vx-teal)"></i>out of reset in time for the edge at 10 ns</span><span><i style="background:var(--vx-amber)"></i>misses it, starts at 20 ns</span><span><i style="background:var(--vx-red)"></i>inside the band: either, or metastable</span></div>
+  <div class="verdict" id="verdict"></div>
+</div>
+
+<section class="vx-prose">
+<h2>Assert asynchronously, release synchronously</h2>
+<p>The fix keeps what is good about an asynchronous reset (it works without a clock) and removes what is bad (the uncontrolled release). It is the two-flop synchroniser you know, with its own reset wired to the asynchronous signal and its input tied to 1. The table has two rows per clock cycle so that changes between edges are visible; open it as a waveform.</p>
+</section>
+
+<div class="unit">
+<vx-steps for="rs rtrace">
+<vx-step title="A reset pulse that ignores the clock">
+<p><code>arst_n</code> is active low: 0 means reset. It falls and rises in the middle of clock cycles. <code>count</code> is a counter elsewhere in the design, reset by <code>rst_n</code> and counting every edge otherwise. Rows ending in "a" are the half cycle after a rising edge, "b" the half before the next.</p>
+</vx-step>
+<vx-step title="2b: asserted in mid-cycle" focus="ff:2-3 out" row="4">
+<p><code>arst_n</code> falls while <code>clk</code> is low. Both synchroniser flops clear at once through their asynchronous reset, so <code>rst_n</code> is 0 immediately and <code>count</code> is cleared with it. No clock edge was involved. Assertion is safe at any time because every flop is being forced to the same value.</p>
+</vx-step>
+<vx-step title="4b: released in mid-cycle, and nothing happens" focus="ff:4" row="8">
+<p><code>arst_n</code> returns to 1. The synchroniser flops are no longer forced, but they only change on a clock edge, so <code>rst_n</code> stays 0. The rest of the design has not seen the release yet.</p>
+</vx-step>
+<vx-step title="5a: the first flop takes the 1" focus="ff:4" row="9">
+<p>On the next edge <code>ff[0]</code> loads the constant 1. This is the flop that may see its own reset released close to the edge and go metastable. It has a full period to settle before anything uses it.</p>
+</vx-step>
+<vx-step title="6a: rst_n rises just after an edge" focus="ff:4 out" row="11">
+<p><code>ff[1]</code> loads the settled 1 and <code>rst_n</code> goes high. Because it comes out of a flop, it changes a clock-to-Q delay after the edge, every time. The reset net now has nearly a whole period to reach every flop before the next edge.</p>
+</vx-step>
+<vx-step title="7a: everything starts on the same edge" focus="out" row="13">
+<p><code>count</code> goes to 1. Every flop reset by <code>rst_n</code> saw the release during cycle 6 and starts on this edge together. The release has become an ordinary timed path from <code>ff[1]</code> to each flop's reset pin.</p>
+</vx-step>
+<vx-trace id="rtrace" view="wave" caption="Two rows per cycle: `a` after the rising edge, `b` before the next one">
+<script type="text/plain">
+Time | clk | arst_n | ff[0] | rst_n | count
+1a   | 1   | 1      | 1     | 1     | 5
+1b   | 0   | 1      | 1     | 1     | 5
+2a   | 1   | 1      | 1     | 1     | 6
+2b   | 0   | 0      | 0     | 0     | 0
+3a   | 1   | 0      | 0     | 0     | 0
+3b   | 0   | 0      | 0     | 0     | 0
+4a   | 1   | 0      | 0     | 0     | 0
+4b   | 0   | 1      | 0     | 0     | 0
+5a   | 1   | 1      | 1     | 0     | 0
+5b   | 0   | 1      | 1     | 0     | 0
+6a   | 1   | 1      | 1     | 1     | 0
+6b   | 0   | 1      | 1     | 1     | 0
+7a   | 1   | 1      | 1     | 1     | 1
+7b   | 0   | 1      | 1     | 1     | 1
+</script>
+</vx-trace>
+</vx-steps>
+
+<vx-code id="rs" lang="verilog">
+<script type="text/plain">
+§ | Ports
+module reset_sync (
+    input  wire clk,
+    input  wire arst_n,    // asynchronous, active low: button, power-good, PLL lock
+    output wire rst_n      // asserts at once, releases just after a clk edge
+);
+§§
+One of these per clock domain. Each domain gets a reset whose release is timed against that domain's own clock.
+§ #ff | The synchroniser
+    (* ASYNC_REG = "TRUE" *) reg [1:0] ff;
+    always @(posedge clk or negedge arst_n)
+        if (!arst_n) ff <= 2'b00;
+        else         ff <= {ff[0], 1'b1};
+§§
+Two flops with an asynchronous reset. While `arst_n` is 0 both are held at 0.
+
+Once it is released, a constant 1 shifts in: `ff[0]` on the first edge, `ff[1]` on the second. The only thing being synchronised is the moment of release.
+
+`ASYNC_REG` tells Vivado these flops form a synchroniser chain; Yosys ignores the attribute.
+§ #out | The output
+    assign rst_n = ff[1];
+endmodule
+§§
+`rst_n` falls asynchronously with `arst_n` and rises synchronously with `clk`.
+
+Downstream flops may use it as an asynchronous reset (`negedge rst_n` in the sensitivity list) if they must reset without a clock, or as a synchronous one if the clock is known to be running.
+</script>
+</vx-code>
+</div>
+
+<section class="vx-prose">
+<h2>When not to reset</h2>
+<p>Every flop with a reset needs the reset routed to it, and the reset net's <strong>fan-out</strong> (the number of inputs, or <strong>loads</strong>, one signal drives) grows with every flop you add. A reset is needed where the design's behaviour depends on the starting value and reconfiguring the device is not an acceptable way to get it. That is control state: <code>valid</code> bits, state machines, counters, FIFO pointers. It is usually not the data those bits guard.</p>
+</section>
+
+<vx-code id="pipe" lang="verilog">
+<script type="text/plain">
+§legend ctl teal Control: reset
+§legend dat amber Data: not reset
+§ ctl | Reset the valid bit
+always @(posedge clk)
+    if (rst)          m_valid <= 1'b0;
+    else if (s_ready) m_valid <= s_valid;
+§§
+This is the stage from the skid buffer lesson. `m_valid` decides whether anything downstream acts, so it must be 0 after reset.
+§ dat | Leave the data alone
+always @(posedge clk)
+    if (s_ready)      m_data  <= s_data;
+§§
+`m_data` has no reset. While `m_valid` is 0 nobody looks at it, and by the time `m_valid` is 1 it has been loaded with a real word.
+
+For a 64-bit data path this is the difference between a reset with one load per stage and one with 65.
+§ dat | Memories and delay lines
+reg [7:0] mem [0:255];
+reg [7:0] dly [0:15];
+always @(posedge clk) begin
+    if (we) mem[wa] <= wd;
+    dly[0] <= din;
+    for (i = 1; i < 16; i = i + 1) dly[i] <= dly[i-1];
+end
+§§
+A memory array or a shift-register delay line written without a reset can be built from dense dedicated resources: block RAM, or on Xilinx a LUT used as a shift register.
+
+Add a reset that clears every element and those resources no longer fit the description, because they have no way to clear all their contents at once. The tool builds the array from individual flops instead. The FIFO lessons relied on this: the pointers are reset, the memory is not.
+</script>
+</vx-code>
+
+<div class="vx-cards">
+<h2>What an unnecessary reset costs</h2>
+<div><h3>Routing and timing</h3><p>A reset with tens of thousands of loads is one of the widest nets in the design. If it is synchronous it has to meet setup at every one of them; the register duplication from the retiming lesson is the usual remedy, and fewer loads is the better one.</p></div>
+<div><h3>Packing: control sets</h3><p>Flops that sit in the same group of logic cells must share their clock, clock enable and reset. Vivado calls each distinct combination a <strong>control set</strong>. Many small control sets leave cells half empty. An iCE40 has the same constraint: the eight logic cells of a block share those three signals.</p></div>
+<div><h3>Lost dedicated registers</h3><p>The registers inside DSP and block RAM primitives are the fastest in the device, and on Xilinx parts they have synchronous resets only. A register written with an asynchronous reset cannot be absorbed into them, which undoes the gain shown in the retiming lesson.</p></div>
+</div>
+
+<section class="vx-prose">
+<h2>The same decisions on your two toolchains</h2>
+</section>
+
+<vx-code id="tools" lang="verilog verilog" columns="code code note" heads="Vivado, 7-series and UltraScale|Yosys + nextpnr, iCE40UP5K|What to know">
+<script type="text/plain">
+§ | Flop cells
+// sync reset / set       FDRE   FDSE
+// async clear / preset   FDCE   FDPE
+// all four have a clock enable (CE)
+// and an INIT attribute
+§§
+// sync reset / set       SB_DFFSR  SB_DFFSS
+// async reset / set      SB_DFFR   SB_DFFS
+// E adds an enable:      SB_DFFESR SB_DFFER ...
+// N is falling-edge:     SB_DFFNSR ...
+§§
+Both families have all four kinds, so the choice between synchronous and asynchronous costs nothing in cells on either.
+
+Do not write a flop with both an asynchronous set and an asynchronous reset. Neither family has such a cell; Yosys warns that it is "emulating async set + reset with several FFs and a mux", and Vivado's methodology guide says not to code a set and a reset into the same register.
+
+An active-low reset costs an inverter in the iCE40 flow: only active-high control inputs are native there.
+§ | Power-on value
+reg [3:0] state = 4'b0001;
+// becomes INIT on each flop, applied by
+// the global set/reset (GSR) at the end
+// of configuration
+§§
+reg [3:0] state = 4'b0001;
+// every flop wakes up at 0; for the bit
+// that must start at 1, Yosys stores the
+// inverse and inverts D and Q
+§§
+Both honour the initialiser, by different means. Vivado's synthesis guide: the value is set "at global reset or power up" and "is independent of any local reset".
+
+The iCE40 data sheet: the wake-up state "is always reset, regardless of the PLB flip-flop primitive used". Yosys makes an initial 1 work by "adding inverters on the D and Q pins", which costs logic and a little delay. Prefer encodings whose start state is all zeros at home.
+§ | A power-on reset without a pin
+// usually not needed: GSR plus INIT
+// values give a known start. AMD: "it is
+// not necessary to code a global reset
+// for the sole purpose of initializing a
+// device on power up."
+§§
+reg [3:0] por = 4'd0;
+wire      rst = ~por[3];
+always @(posedge clk)
+    if (rst) por <= por + 4'd1;
+§§
+The iCEBreaker idiom: a small counter that starts at 0 by the power-on rule and holds `rst` high for the first eight clock edges. It gives you a synchronous reset without spending a pin or a button.
+
+It restarts only on reconfiguration. If you also want the button, feed the button through `reset_sync` and combine.
+§ | Reset synchroniser
+xpm_cdc_async_rst #(
+    .DEST_SYNC_FF(4),
+    .RST_ACTIVE_HIGH(0)
+) u_rst (
+    .src_arst(arst_n),
+    .dest_clk(clk),
+    .dest_arst(rst_n)
+);
+§§
+reset_sync u_rst (
+    .clk(clk),
+    .arst_n(arst_n),
+    .rst_n(rst_n)
+);
+// the module from this page; there is
+// no vendor macro to instantiate
+§§
+At work, prefer the macro. AMD's library guide describes it in the words of this page's heading: the output "always asserts asynchronously in relation to the input" and "always deasserts synchronous to the destination clock domain". The values shown are its defaults: four synchroniser flops, active-low.
+
+The hand-written module also works in Vivado. Whether the macro sets `ASYNC_REG` on its own flops could not be confirmed from its source for this page.
+§ | Finding expensive resets
+report_control_sets -verbose
+§§
+# nextpnr-ice40 puts a reset or enable
+# with more than 40 loads on a global
+# buffer by itself. Switches:
+#   --no-promote-globals
+#   --no-promote-ce
+§§
+AMD's guideline counts control sets against the device's capacity (flops divided by eight): under 7.5% is fine, over 15% needs work.
+
+An iCE40 has eight global buffers, low-skew networks that reach every cell. Of those, four can drive reset inputs and four can drive clock enables. nextpnr promotes high fan-out resets automatically, so one or two global resets are cheap at home. A third and fourth clock domain's resets start to compete with clocks for the same eight buffers.
+§ | Memories
+// block RAM contents: set by an
+// initial block or $readmemh, loaded
+// at configuration; no reset clears
+// them
+§§
+// SB_RAM40_4K: INIT_0 .. INIT_F
+//   loaded at configuration
+// SB_SPRAM256KA: no initial contents
+//   at all
+§§
+Neither family can clear a block RAM with a reset. Both can preload it at configuration.
+
+The UP5K's large single-port RAMs are the exception. The data sheet: "There is no pre-load into the SPRAM during device configuration". A design that needs known contents there must write them itself after reset.
+</script>
+</vx-code>
+
+<div class="vx-cards">
+<h2>What the vendor guidance says</h2>
+<div><h3>AMD: question every reset</h3><p>From the Vivado design methodology guide: "Do not code the reset by default without ascertaining its real need", and "Check whether a global reset is really needed."</p></div>
+<div><h3>AMD: synchronous by preference</h3><p>"If a reset is needed, AMD recommends using synchronous resets", and "If an asynchronous reset is absolutely needed, remember to synchronize its deassertion." The stated reasons include asynchronous resets corrupting memory contents and blocking DSP and block RAM register use.</p></div>
+<div><h3>iCE40: the same logic, smaller numbers</h3><p>Lattice publishes no equivalent methodology text that was checked for this page. The reasoning carries over: resets cost global buffers and packing freedom, and the UP5K has 5280 logic cells in which to pay for them.</p></div>
+</div>
+
+<div class="vx-cards">
+<h2>Rules to keep</h2>
+<div><h3>1. Reset control, not data</h3><p>Reset what decides whether something happens: valid bits, state, counters, pointers. Leave the data registers, memories and delay lines they guard without one.</p></div>
+<div><h3>2. Prefer synchronous</h3><p>A synchronous reset is timed like any other signal and keeps dedicated registers usable. Use an asynchronous one where an output must be safe before the clock runs.</p></div>
+<div><h3>3. Never release a raw asynchronous reset</h3><p>Pass every external reset through one reset synchroniser per clock domain: asynchronous assertion, synchronous release.</p></div>
+<div><h3>4. Know your power-on state</h3><p>Both devices start every flop at a defined value. A design that only needs a known start can rely on that and on initial values, and keep explicit resets for what must be restartable while running.</p></div>
+</div>
+
+<section class="vx-prose">
+<p><strong>What was checked.</strong> Cell names, the iCE40 wake-up state, the Yosys handling of initial values, nextpnr's global promotion and its 40-load threshold, the <code>xpm_cdc_async_rst</code> parameters and the quoted AMD guidance were read from the tools' source, the Lattice iCE40 UltraPlus data sheet and AMD's guides (UG949, UG901, UG906, UG974) for this page. Not confirmed: that Xilinx DSP and block RAM registers have synchronous resets only is AMD's statement as paraphrased by the page that was read, not a quotation; whether nextpnr checks recovery and removal on asynchronous reset pins was not established, so at home treat a synchronised release plus a passing setup report as the evidence you have. No command or module on this page was run through either toolchain.</p>
+</section>
+
+</main>
+<!--kit:script-->
+<script>
+(function(){
+  var T=100, D=[6,14,23,31], REC=3, REM=2, CQ=5;   // tenths of a ns
+  var iR=document.getElementById('i-r'), oR=document.getElementById('o-r');
+  var bRaw=document.getElementById('m-raw'), bSync=document.getElementById('m-sync'), mode='raw';
+  function ns(x){return (x/10).toFixed(1)+' ns';}
+  function render(){
+    var r=Math.round(parseFloat(iR.value)*10), h='', cls=[], rel;
+    oR.textContent=ns(r)+(mode==='sync'?' into the synchroniser; rst_n rises 0.5 ns after a later clock edge, drawn here as 0 ns':'');
+    // in sync mode: ff[0] loads at edge 10, ff[1] at edge 20, rst_n rises at 20.5; show window 10..30 shifted
+    var base = 0;        // left edge of the drawn window
+    rel = mode==='sync' ? CQ : r;
+    var e1=base+T, e2=base+2*T, W=2*T;
+    function pct(x){return ((x-base)/W*100).toFixed(2)+'%';}
+    h+='<div></div><div class="ax"><span style="left:'+pct(e1)+'">edge at '+ns(e1)+'</span><span style="left:'+pct(e2)+'">'+ns(e2)+'</span></div><div></div>';
+    D.forEach(function(d,i){
+      var a=rel+d, c, label;
+      if(mode==='sync'){ // edges here are e2=30? window base=10: e1=20, e2=30; rst_n rises 20.5, arrives before e2
+        c = 'ok'; label = 'starts at '+ns(e1);
+      } else if(a<=e1-REC){c='ok';label='starts at '+ns(e1);}
+      else if(a>=e1+REM){c='late';label='starts at '+ns(e2);}
+      else {c='unk';label='unknown';}
+      cls.push(c);
+      h+='<div class="nm">state['+i+']</div><div class="tr">'
+        +'<u style="left:'+pct(e1-REC)+';width:'+((REC+REM)/W*100).toFixed(2)+'%"></u><u style="left:'+pct(e2-REC)+';width:'+((REC+REM)/W*100).toFixed(2)+'%"></u>'
+        +'<i class="'+(c==='ok'?'':c)+'" style="left:'+pct(a)+'"></i><b style="left:'+pct(e1)+'"></b><b style="left:'+pct(e2)+'"></b></div>'
+        +'<div class="v '+(c==='ok'?'':c)+'">released '+ns(a)+' · '+label+'</div>';
+    });
+    document.getElementById('tl').innerHTML=h;
+    var v=document.getElementById('verdict'), same=cls.every(function(c){return c===cls[0]&&c!=='unk';}), unk=cls.indexOf('unk')>=0;
+    v.className='verdict'+(same?'':' bad');
+    if(mode==='sync') v.innerHTML='<b>All four start on the same edge, wherever the slider is.</b> The synchroniser turns any release time into a change just after a clock edge, 0.5 ns of clock-to-Q after it. The slowest branch of the reset net arrives 3.1 ns later, leaving more than 6 ns to spare before the next edge. That margin is now a normal timing path which the tools check for you.';
+    else if(same) v.innerHTML='<b>All four start on the same edge, this time.</b> The release happened to land clear of the clock edge on every branch. Nothing guarantees that: the signal is unrelated to the clock, so over many power-ups it lands everywhere in the cycle.';
+    else if(unk) v.innerHTML='<b>At least one flop sees the release inside the recovery/removal band.</b> It may start on this edge, on the next, or go metastable. The other flops have already decided, each for itself.';
+    else v.innerHTML='<b>The state machine starts in two halves.</b> Some flops leave reset in time for the edge at 10 ns and the rest wait until 20 ns. For that one cycle part of the state updates while part is still held at its reset value. A one-hot state can come out with two bits set or none, and no later cycle repairs it.';
+  }
+  function setMode(m){mode=m;bRaw.setAttribute('aria-pressed',m==='raw');bSync.setAttribute('aria-pressed',m==='sync');render();}
+  bRaw.addEventListener('click',function(){setMode('raw');});
+  bSync.addEventListener('click',function(){setMode('sync');});
+  iR.addEventListener('input',render); render();
+})();
+</script>
+</body>
+</html>

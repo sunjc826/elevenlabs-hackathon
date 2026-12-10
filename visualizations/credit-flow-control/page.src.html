@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Credit-based flow control</title>
+<!--kit:head-->
+<style>
+.unit{display:flex;flex-direction:column;gap:22px}
+.lab{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:14px}
+.lab h3{font-size:14.5px;font-weight:600;margin:0}
+.lab .sub{font-size:13.5px;color:var(--muted);margin:2px 0 0;max-width:78ch}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px 20px;align-items:end}
+.ctl label{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.ctl input[type=range]{width:100%;accent-color:var(--accent)}
+.ctl output{font:500 13.5px var(--mono);color:var(--ink);text-transform:none;letter-spacing:0}
+.ctl select{font:500 13.5px var(--sans);height:34px;padding:0 8px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--ink);text-transform:none;letter-spacing:0}
+.ctl select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.simwrap{overflow-x:auto}
+.sim{border-collapse:collapse;font:12.5px var(--mono);min-width:900px;width:100%}
+.sim th,.sim td{border:1px solid var(--line);padding:4px 0;text-align:center;min-width:24px}
+.sim th:first-child,.sim td:first-child{text-align:left;color:var(--muted);font-weight:500;white-space:nowrap;padding:4px 8px}
+.sim thead th{color:var(--muted);font-weight:500}
+.sim td.hi{color:var(--vx-teal);font-weight:600}
+.sim td.lo{color:var(--muted)}
+.sim td.z{color:var(--vx-amber);font-weight:600}
+.sim td.full{background:color-mix(in srgb,var(--vx-amber) 18%,transparent);font-weight:600}
+.sim td.bad{background:color-mix(in srgb,var(--vx-red) 22%,transparent);color:var(--vx-red);font-weight:700}
+.sim td.st{background:var(--code)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stats div{border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.stats small{display:block;font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.stats b{font-family:var(--mono);font-weight:500;font-size:17px}
+.stats b.bad{color:var(--vx-red)}
+.stats span{display:block;font-size:12px;color:var(--muted)}
+.verdict{border-left:3px solid var(--vx-green);padding:4px 0 4px 12px;font-size:14px;max-width:80ch}
+.verdict.bad{border-color:var(--vx-red)}
+.verdict.warn{border-color:var(--vx-amber)}
+.verdict b{font-weight:600}
+.cmp{border-collapse:collapse;font-size:14px;width:100%;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.cmp th,.cmp td{border-bottom:1px solid var(--line);padding:9px 12px;text-align:left;vertical-align:top}
+.cmp tr:last-child td{border-bottom:0}
+.cmp th{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.cmp td:first-child{color:var(--muted);white-space:nowrap}
+.cmpwrap{overflow-x:auto}
+</style>
+</head>
+<body>
+<main class="vx-page">
+
+<header class="vx-header">
+<h1>Credit-based flow control</h1>
+<p>Valid/ready asks the receiver a question every cycle, "can you take this word now?", and needs the answer in the same cycle. Credits turn the question around: the receiver says in advance how many words it has room for, and the sender counts. Nothing then depends on how long either wire is. Step through the panel, then try the explorer below with registers added to the wires.</p>
+</header>
+
+<section class="vx-prose">
+<h2>Why ready does not survive a long wire</h2>
+<p>The handshake rule is "a word moves on an edge where <code>valid</code> and <code>ready</code> are both 1". Both sides must evaluate that on the same edge. Put one register on the <code>ready</code> wire to help timing, and the sender is acting on last cycle's answer: when the receiver drives <code>ready</code> low, one more word is already on its way. The skid buffer exists to catch that one word. Put three registers on each wire, as a path across a large FPGA or between boards may need, and six words are on their way. The receiver must keep six slots in reserve at all times, and the number six is wired into it. Change the pipelining and forget to change the reserve, and words are overwritten without any error.</p>
+<p>The credit scheme makes the count explicit and moves it to the sender.</p>
+</section>
+
+<div class="unit">
+<vx-steps for="cr ctrace">
+<vx-step title="Four credits, one stall">
+<p>The receiver has a 4-word buffer, so the sender starts with 4 credits. The sender always has a word to send. Whatever reads the receiver's buffer drives <code>m_ready</code> low in cycles 4 to 9. Each row shows the signals during one cycle.</p>
+</vx-step>
+<vx-step title="Cycles 1 and 2: sending spends credits" focus="send cnt:3" row="2">
+<p><code>credits</code> is not zero, so <code>send</code> is 1 and each word sent takes one credit: 4, then 3. The sender did not ask anyone. A credit is a slot the receiver has already promised.</p>
+</vx-step>
+<vx-step title="Cycle 3: the first word arrives and leaves" focus="store:1 pop" row="3">
+<p>The word sent in cycle 1 passed through the <code>tx_valid</code> register and was written into the buffer, so <code>count</code> is 1. The consumer is ready and takes it: <code>pop</code> is 1.</p>
+</vx-step>
+<vx-step title="Cycle 4: a credit comes home" focus="ret cnt:3" row="4">
+<p>That pop freed a slot, and the receiver reports it with a one-cycle pulse, <code>credit_in</code>. The sender both spends a credit and gets one back this cycle, so <code>credits</code> stays at 1 for the next. Meanwhile <code>m_ready</code> has gone low: the consumer has stopped.</p>
+</vx-step>
+<vx-step title="Cycles 5 and 6: the sender runs out" focus="send" row="6">
+<p>No pops, so no credits return. The sender spends its last one in cycle 5, and in cycle 6 <code>credits</code> is 0 and <code>send</code> is 0. Nobody told the sender to stop. It stopped because it could account for every slot: three words in the buffer and one still on the wire.</p>
+</vx-step>
+<vx-step title="Cycles 7 to 9: full, and nothing lost" focus="store:1" row="8">
+<p><code>count</code> reaches 4, exactly the buffer's depth, and stays there. The buffer never needed a "full" output and line 1 of the store never checks for room. The sender holds the next word in its own register, as it would under backpressure in valid/ready.</p>
+</vx-step>
+<vx-step title="Cycles 10 and 11: the consumer returns" focus="pop ret" row="11">
+<p><code>m_ready</code> rises and words leave the buffer. Each pop sends a credit back one cycle later.</p>
+</vx-step>
+<vx-step title="Cycle 12 on: one in, one out" focus="send cnt:3" row="13">
+<p>The sender has a credit again and resumes. In steady state a credit is spent and returned every cycle and <code>credits</code> hovers at 1. Add up any row: <code>credits</code> + <code>tx_valid</code> + <code>count</code> + <code>credit_in</code> is always 4. Every slot is either a credit in the sender's counter, a word on the wire, a word in the buffer, or a credit on its way back.</p>
+</vx-step>
+<vx-trace id="ctrace" clock="clk" caption="Signals during each cycle. `tx_valid` is `send` one cycle later; `credit_in` is `pop` one cycle later">
+<script type="text/plain">
+Cycle | credits | send | tx_valid | count | m_ready | pop | credit_in
+1     | 4       | 1    | 0        | 0     | 1       | 0   | 0
+2     | 3       | 1    | 1        | 0     | 1       | 0   | 0
+3     | 2       | 1    | 1        | 1     | 1       | 1   | 0
+4     | 1       | 1    | 1        | 1     | 0       | 0   | 1
+5     | 1       | 1    | 1        | 2     | 0       | 0   | 0
+6     | 0       | 0    | 1        | 3     | 0       | 0   | 0
+7     | 0       | 0    | 0        | 4     | 0       | 0   | 0
+8     | 0       | 0    | 0        | 4     | 0       | 0   | 0
+9     | 0       | 0    | 0        | 4     | 0       | 0   | 0
+10    | 0       | 0    | 0        | 4     | 1       | 1   | 0
+11    | 0       | 0    | 0        | 3     | 1       | 1   | 1
+12    | 1       | 1    | 0        | 2     | 1       | 1   | 1
+13    | 1       | 1    | 1        | 1     | 1       | 1   | 1
+14    | 1       | 1    | 1        | 1     | 1       | 1   | 1
+</script>
+</vx-trace>
+</vx-steps>
+
+<vx-code id="cr" lang="verilog">
+<script type="text/plain">
+§legend snd teal Sender: counts credits
+§legend rcv magenta Receiver: owns the buffer, returns credits
+§legend - - Structural
+§ snd | Sender
+module credit_sender #(parameter W = 8, DEPTH = 4) (
+    input  wire         clk, rst,
+    input  wire         want,        // the logic behind has a word
+    input  wire [W-1:0] word,
+    output wire         took,        // tells that logic the word was sent
+    output reg          tx_valid,    // one pulse per word; no ready comes back
+    output reg  [W-1:0] tx_data,
+    input  wire         credit_in    // one pulse per slot the receiver freed
+);
+§§
+Two wires cross to the receiver and one comes back. `tx_valid` and `credit_in` are both plain pulses: one cycle high means one word, or one credit. Neither needs an answer in the same cycle.
+
+`want`, `word` and `took` face the logic behind the sender, which sees an ordinary handshake: `took` is its `ready`.
+§ snd #send
+    reg [$clog2(DEPTH+1)-1:0] credits;
+    wire send = want & (credits != 0);
+    assign took = send;
+§§
+The whole flow control decision. It uses only the sender's own counter, a register sitting right beside this logic.
+
+There is no path here from the receiver at all, which is why the wire between the two can be any length.
+§ snd #cnt
+    always @(posedge clk)
+        if (rst) credits <= DEPTH;
+        else     credits <= credits - send + credit_in;
+§§
+The counter starts at the receiver's buffer depth. Both sides must agree on that number and must come out of reset together.
+
+A word sent takes one away; a returned credit adds one. Both can happen in the same cycle and cancel.
+§ snd
+    always @(posedge clk) begin
+        tx_valid <= send & ~rst;
+        tx_data  <= word;
+    end
+endmodule
+
+§§
+The outputs are registered. More registers can be added on the wire after these without changing anything in this module.
+§ rcv | Receiver
+module credit_receiver #(parameter W = 8, DEPTH = 4) (   // DEPTH a power of two
+    input  wire         clk, rst,
+    input  wire         rx_valid,
+    input  wire [W-1:0] rx_data,
+    output reg          credit_out,
+    output wire         m_valid,     // an ordinary valid/ready port
+    output wire [W-1:0] m_data,      //   towards the local consumer
+    input  wire         m_ready
+);
+    reg [W-1:0]               mem [0:DEPTH-1];
+    reg [$clog2(DEPTH)-1:0]   wp, rp;
+    reg [$clog2(DEPTH+1)-1:0] count;
+§§
+A FIFO with a credit port on one side and a valid/ready port on the other. The consumer is close by, so a same-cycle handshake is fine there.
+
+Credits are for the long hop; valid/ready stays in use for the short ones.
+§ rcv #pop
+    assign m_valid = (count != 0);
+    assign m_data  = mem[rp];
+    wire   pop     = m_valid & m_ready;
+§§
+A word leaves the buffer on a normal transfer to the consumer.
+§ rcv #store
+    always @(posedge clk) begin
+        if (rx_valid) mem[wp] <= rx_data;    // no "full" test
+        if (rst) begin
+            wp <= 0;  rp <= 0;  count <= 0;
+        end else begin
+            wp    <= wp + rx_valid;
+            rp    <= rp + pop;
+            count <= count + rx_valid - pop;
+        end
+    end
+§§
+Line 1 writes every arriving word without checking for room. The sender's counter guarantees there is room: a word is only ever sent against a slot that was free.
+
+If this buffer ever overflows, the two sides disagree about the credit count, which is a bug to find, not a condition to handle.
+§ rcv #ret
+    always @(posedge clk)
+        credit_out <= pop & ~rst;
+endmodule
+§§
+One credit goes back for each word that leaves. The pulse is registered, and like `tx_valid` it can pass through any number of further registers on the way.
+</script>
+</vx-code>
+</div>
+
+<section class="vx-prose">
+<h2>Add registers to the wires</h2>
+<p>The explorer runs the same two modules with extra registers on the forward wire and on the return wire, and a plain <code>ready</code> scheme over the same wires for comparison. The numbers count registers between <code>send</code> and the buffer's write, and between <code>pop</code> and the sender; the walkthrough above was 1 and 1.</p>
+</section>
+
+<div class="lab">
+  <div><h3>Delay explorer</h3><p class="sub">The sender always has a word. 32 cycles are shown; throughput is measured over a longer run.</p></div>
+  <div class="ctl">
+    <label>Scheme<select id="i-m"><option value="credit">Credits</option><option value="r0">ready = "buffer not full"</option><option value="r1">ready with slots held in reserve</option></select></label>
+    <label>Consumer<select id="i-c"><option value="stall">stalls in cycles 9 to 18</option><option value="free">never stalls</option></select></label>
+    <label>Forward registers <output id="o-f"></output><input type="range" id="i-f" min="0" max="4" step="1" value="2"></label>
+    <label>Return registers <output id="o-r"></output><input type="range" id="i-r" min="0" max="4" step="1" value="2"></label>
+    <label>Buffer depth <output id="o-d"></output><input type="range" id="i-d" min="1" max="12" step="1" value="4"></label>
+  </div>
+  <div class="simwrap"><table class="sim" id="sim"></table></div>
+  <div class="stats" id="stats"></div>
+  <div class="verdict" id="verdict"></div>
+</div>
+
+<div class="vx-cards">
+<h2>What the explorer shows</h2>
+<div><h3>Delay never breaks credits</h3><p>Set both wires to 4 registers and the depth to 1. Words lost: still 0. The loop is slow, one word every ten cycles, but it is correct. With credits, wire delay costs throughput and nothing else.</p></div>
+<div><h3>Depth buys the throughput back</h3><p>A credit takes a round trip to come home: forward registers + return registers + 2 cycles. The link runs at full speed once the depth is at least that number, because there is then always a credit at the sender. Below it, throughput is depth divided by round trip.</p></div>
+<div><h3>ready needs the same slots, kept secret</h3><p>Switch to "buffer not full" with any registers on the wires and the stall loses words. Holding forward + return slots in reserve fixes it, and needs the same total storage as credits do. The difference is where the wire delay is written down: inside the receiver's threshold, where a later pipelining change silently invalidates it.</p></div>
+</div>
+
+<section class="vx-prose">
+<h2>You have built this already</h2>
+<p>The retiming lesson ended its valid/ready section with a pattern for pipelines that cannot be paused, such as a DSP or RAM primitive with fixed latency: let the pipeline run freely, collect its output in a FIFO, and drive <code>in_ready</code> low while the FIFO has fewer free slots than there are words in flight. That is credit-based flow control with the counter drawn differently. "Free slots minus words in flight" is the credit count: a word entering the pipeline spends one, a word leaving the FIFO returns one. The pipeline's fixed latency plays the part of the long wire.</p>
+<p>The skid buffer fits the same picture from the other side. It is the "slots held in reserve" scheme for the smallest case: one register on the <code>ready</code> wire, one slot of reserve.</p>
+</section>
+
+<div class="cmpwrap">
+<table class="cmp">
+<thead><tr><th></th><th>Valid/ready</th><th>Credits</th></tr></thead>
+<tbody>
+<tr><td>Who decides to send</td><td>Both sides, on the same edge</td><td>The sender alone, from its own counter</td></tr>
+<tr><td>Signal coming back</td><td><code>ready</code>, a level that must be current</td><td>A pulse per freed slot; may arrive any number of cycles late</td></tr>
+<tr><td>Registers on the wires</td><td>Each one needs a slot of storage and a matching change in the receiver</td><td>Free; they only lengthen the credit round trip</td></tr>
+<tr><td>Minimum storage</td><td>None for a direct connection</td><td>One slot; a round trip's worth for full speed</td></tr>
+<tr><td>How it fails</td><td>Overflow when the reserve is too small</td><td>A lost credit pulse lowers throughput for good; a duplicated one overflows the buffer</td></tr>
+<tr><td>Use it for</td><td>Neighbouring blocks in one clock domain</td><td>Long or heavily pipelined links, links between chips, pipelines that cannot stall</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="vx-cards">
+<h2>Care that credits need</h2>
+<div><h3>Both ends reset together</h3><p>The counter's reset value must equal the buffer depth, and the buffer must be empty when the counter is full. Reset one side alone and the invariant is gone. Larger protocols exchange the initial credit count as a message after reset for this reason.</p></div>
+<div><h3>A credit pulse must never be lost</h3><p>Inside one clock domain a registered pulse is safe. Across clock domains a one-cycle pulse is exactly what a two-flop synchroniser can miss. Send a running count instead, Gray-coded, as the async FIFO does with its pointers. An async FIFO's read pointer, seen from the write side, is a credit return in this sense.</p></div>
+<div><h3>Credits can carry more than one</h3><p>A receiver that frees several slots at once can return a small number instead of a pulse, and separate counters can track separate buffers. PCI Express does both, with distinct credit types for packet headers and data.</p></div>
+</div>
+
+<div class="vx-cards">
+<h2>Rules to keep</h2>
+<div><h3>1. A credit is a promised slot</h3><p>The sender may send exactly as many words as it holds credits and needs no other permission.</p></div>
+<div><h3>2. The slots always add up</h3><p>Credits at the sender, words on the wire, words in the buffer and credits on the way back sum to the buffer depth in every cycle. Assert it in simulation.</p></div>
+<div><h3>3. Delay costs speed, never data</h3><p>Size the buffer to the round trip for full throughput; any smaller size is slower but still correct.</p></div>
+</div>
+
+<section class="vx-prose">
+<p><strong>What was checked.</strong> The trace and the explorer are computed by one cycle-accurate model of the two modules. For every combination of 0 to 4 registers on each wire and depths 1 to 12, under 200 consumer patterns each, the model lost no word with credits, kept the sum equal to the depth, and lost none with forward + return slots in reserve; one slot less did lose words. The Verilog was not run through a simulator or either toolchain. This lesson involves no tool-specific features: both modules are plain registers and a small memory, and synthesise the same way in Vivado and Yosys. The PCI Express remark is from general knowledge, not from the specification.</p>
+</section>
+
+</main>
+<!--kit:script-->
+<script>
+function sim(o){ // o: mode 'credit'|'ready', F,R,D,reserve,N, rdy(t)
+  var F=o.F,R=o.R,D=o.D,N=o.N,send=[],pop=[],rows=[],credits=D,occ=0,lost=0,deliv=0,peak=0,rdyh=[];
+  function at(a,i){return i>=0?a[i]:0;}
+  for(var t=0;t<N;t++){
+    var ready = occ < D-(o.reserve||0) ? 1:0; rdyh[t]=ready;
+    var seen = o.mode==='credit' ? null : (R===0?ready:(t-R>=0?rdyh[t-R]:0));
+    var s = o.mode==='credit' ? (credits>0?1:0) : seen;
+    send[t]=s;
+    var arr = F===0 ? s : at(send,t-F);
+    var p = (occ>0 && o.rdy(t))?1:0; pop[t]=p;
+    var fl=0; for(var i=1;i<=F;i++) fl+=at(send,t-i);
+    var cf=0; for(var j=1;j<=R;j++) cf+=at(pop,t-j);
+    var crIn = R===0 ? p : at(pop,t-R);
+    var lostNow=0, nocc=occ-p+arr; if(nocc>D){lostNow=nocc-D;nocc=D;lost+=lostNow;}
+    rows.push({t:t+1,credits:credits,seen:seen,send:s,fly:fl,arr:arr,occ:occ,mr:o.rdy(t)?1:0,pop:p,cfly:cf,crIn:crIn,lost:lostNow,sum:credits+fl+occ+cf});
+    deliv+=p; if(occ>peak)peak=occ;
+    occ=nocc; if(o.mode==='credit') credits=credits-s+crIn;
+  }
+  return {rows:rows,lost:lost,deliv:deliv,peak:peak};
+}
+
+(function(){
+  var $=function(i){return document.getElementById(i);};
+  var iM=$('i-m'),iC=$('i-c'),iF=$('i-f'),iR=$('i-r'),iD=$('i-d');
+  function render(){
+    var F=+iF.value,R=+iR.value,D=+iD.value,m=iM.value,credit=m==='credit',res=m==='r1'?F+R:0;
+    $('o-f').textContent=F; $('o-r').textContent=R; $('o-d').textContent=D+(D===1?' word':' words');
+    var stall=iC.value==='stall', rdy=function(t){return stall?!(t>=8&&t<=17):true;};
+    var o=sim({mode:credit?'credit':'ready',F:F,R:R,D:D,reserve:res,N:32,rdy:rdy});
+    var L=sim({mode:credit?'credit':'ready',F:F,R:R,D:D,reserve:res,N:400,rdy:function(){return true;}});
+    var tp=0; L.rows.slice(200).forEach(function(x){tp+=x.pop;}); tp/=200;
+    var h='<thead><tr><th>Cycle</th>'; o.rows.forEach(function(x){h+='<th>'+x.t+'</th>';}); h+='</tr></thead><tbody>';
+    function row(name,f){h+='<tr><td>'+name+'</td>'; o.rows.forEach(function(x){var c=f(x); h+='<td class="'+c[1]+(x.mr?'':' st')+'">'+c[0]+'</td>';}); h+='</tr>';}
+    function bit(v){return [v,v?'hi':'lo'];}
+    if(credit) row('credits',function(x){return [x.credits,x.credits?'':'z'];});
+    else row('ready, as the sender sees it',function(x){return bit(x.seen);});
+    row('send',function(x){return bit(x.send);});
+    row('words on the wire',function(x){return [x.fly,x.fly?'':'lo'];});
+    row('words in buffer',function(x){return [x.occ,x.occ>=D?'full':x.occ?'':'lo'];});
+    row('pop',function(x){return bit(x.pop);});
+    if(credit) row('credits on the way back',function(x){return [x.cfly,x.cfly?'':'lo'];});
+    row('words lost',function(x){return [x.lost,x.lost?'bad':'lo'];});
+    h+='</tbody>'; $('sim').innerHTML=h;
+    var rt=F+R+2;
+    $('stats').innerHTML='<div><small>Words lost</small><b class="'+(o.lost?'bad':'')+'">'+o.lost+'</b><span>in the 32 cycles shown</span></div>'
+      +'<div><small>Throughput</small><b>'+tp.toFixed(2)+'</b><span>words per cycle, consumer never stalling</span></div>'
+      +'<div><small>Peak in buffer</small><b>'+o.peak+' / '+D+'</b><span>shaded columns: consumer stalled</span></div>'
+      +(credit?'<div><small>Credit round trip</small><b>'+rt+' cycles</b><span>'+F+' + '+R+' + 2</span></div>':'<div><small>Reserve</small><b>'+res+' slots</b><span>ready while fewer than '+Math.max(0,D-res)+' stored</span></div>');
+    var v=$('verdict'),c='',t;
+    if(credit){
+      if(D>=rt) t='<b>Full speed, nothing lost.</b> The depth covers the '+rt+'-cycle round trip, so a credit is always at the sender when it wants one.';
+      else {c=' warn'; t='<b>Correct but throttled to '+D+' word'+(D===1?'':'s')+' every '+rt+' cycles.</b> '+(D===1?'The only credit is':'All '+D+' credits are')+' spent before the first returns. Raise the depth to '+rt+' for full speed; no other change is needed anywhere.';}
+    } else if(o.lost){c=' bad'; t='<b>'+o.lost+' word'+(o.lost===1?'':'s')+' overwritten.</b> When the buffer filled, the receiver drove <code>ready</code> low, but the sender went on seeing the old value for '+R+' cycle'+(R===1?'':'s')+' and '+F+' word'+(F===1?' was':'s were')+' already on the wire.';}
+    else if(m==='r1'&&D<=res){c=' bad'; t='<b>Never ready.</b> The reserve of '+res+' slots is the whole buffer or more. This scheme needs a depth above forward + return registers before it moves a single word; credits work at any depth.';}
+    else if(m==='r0'&&F+R>0&&!stall) t='<b>No loss in this run, by luck.</b> The consumer never stalled, so the buffer never filled. Choose the stalling consumer.';
+    else if(m==='r0') t='<b>Nothing lost.</b> With no registers on either wire this is the plain same-cycle handshake, which is correct.';
+    else t='<b>Nothing lost.</b> The receiver stops saying ready while '+res+' slot'+(res===1?' is':'s are')+' still free, enough for every word that can still arrive. Now add a register to either wire and switch back to "buffer not full" to see what the reserve was for.';
+    v.className='verdict'+c; v.innerHTML=t;
+  }
+  [iM,iC,iF,iR,iD].forEach(function(e){e.addEventListener('input',render);e.addEventListener('change',render);}); render();
+})();
+</script>
+</body>
+</html>

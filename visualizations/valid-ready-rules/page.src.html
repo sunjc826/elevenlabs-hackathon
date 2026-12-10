@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Valid/ready handshake rules</title>
+<!--kit:head-->
+<style>
+.unit{display:flex;flex-direction:column;gap:22px}
+.lab{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:14px}
+.lab h3{font-size:14.5px;font-weight:600;margin:0}
+.lab .sub{font-size:13.5px;color:var(--muted);margin:2px 0 0;max-width:78ch}
+.pick{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.pick label{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.pick select{font:500 13.5px var(--mono);height:34px;padding:0 8px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--ink);text-transform:none;letter-spacing:0}
+.pick select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.simwrap{overflow-x:auto}
+.sim{border-collapse:collapse;font:13px var(--mono);min-width:520px;width:100%}
+.sim th,.sim td{border:1px solid var(--line);padding:5px 8px;text-align:center}
+.sim th:first-child,.sim td:first-child{text-align:left;color:var(--muted);font-weight:500;white-space:nowrap}
+.sim thead th{color:var(--muted);font-weight:500}
+.sim td.hi{color:var(--vx-teal);font-weight:600}
+.sim td.x{background:color-mix(in srgb,var(--vx-green) 16%,transparent);color:var(--vx-green);font-weight:600}
+.sim td.lo{color:var(--muted)}
+.verdict{border-left:3px solid var(--vx-green);padding:4px 0 4px 12px;font-size:14px;max-width:80ch}
+.verdict.bad{border-color:var(--vx-red)}
+.verdict b{font-weight:600}
+.verdict p{margin:0 0 6px}
+.verdict p:last-child{margin:0}
+.paths{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.paths figure{margin:0;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.paths figcaption{font-size:13.5px;color:var(--muted);margin-top:6px}
+.paths figcaption b{color:var(--ink);font-weight:600}
+.paths svg{width:100%;height:auto;display:block}
+.paths text{font:12px var(--sans);fill:var(--ink)}
+.paths text.m{fill:var(--muted);font-size:11px}
+.paths .box{fill:none;stroke:var(--line);stroke-width:1.2;stroke-dasharray:4 3}
+.paths .ff{fill:none;stroke:var(--vx-violet);stroke-width:1.6}
+.paths .lut{fill:var(--vx-teal)}
+.paths .luttx{fill:var(--surface);font-weight:600}
+.paths .w{fill:none;stroke:var(--ink);stroke-width:1.5}
+.paths .w.bad{stroke:var(--vx-red)}
+.paths .ah{fill:var(--ink)}
+.paths .ah.bad{fill:var(--vx-red)}
+</style>
+</head>
+<body>
+<main class="vx-page">
+
+<header class="vx-header">
+<h1>Valid/ready handshake rules</h1>
+<p>The skid buffer lesson used valid/ready without stating its rules. This page states them: exactly when a word moves, what each side may and may not look at before driving its signal, and why one of those rules is what keeps two blocks from waiting on each other forever. Step through the panel first; the waveform button on the table shows the same eight cycles as a timing diagram.</p>
+</header>
+
+<section class="vx-prose">
+<h2>One rule decides when a word moves</h2>
+<p>Two blocks share a clock. The <strong>sender</strong> drives <code>valid</code> and <code>data</code>. The <strong>receiver</strong> drives <code>ready</code>. A word is transferred on a rising clock edge at which <code>valid</code> and <code>ready</code> are both 1, and on no other edge. Neither signal alone moves anything. Everything else on this page follows from that sentence plus the question of who is allowed to wait for whom.</p>
+<p>Below, a small sender and receiver. The sender emits <code>A0</code>, <code>A1</code>, <code>A2</code>… whenever the logic behind it sets <code>want</code>. The receiver refuses words while <code>busy</code> is 1.</p>
+</section>
+
+<div class="unit">
+<vx-steps for="src hs">
+<vx-step title="Eight cycles, three words">
+<p>Each table row shows the signals during one clock cycle; the transfer, if there is one, happens on the edge that ends the cycle. <code>xfer</code> is <code>valid &amp; ready</code>. <code>got</code> is the receiver's copy of the last word it took.</p>
+</vx-step>
+<vx-step title="Cycle 1: ready with nothing to take" focus="rdy" row="1">
+<p><code>ready</code> is 1 and <code>valid</code> is 0. Nothing moves. A receiver may hold <code>ready</code> high for as long as it likes while idle; it only promises that if a word is offered, it will be taken.</p>
+</vx-step>
+<vx-step title="Cycle 2: the sender decides to send" focus="vld:3" row="2">
+<p><code>want</code> goes to 1. <code>valid</code> is a register, so it shows 1 from the next cycle. The line that sets it reads <code>want</code> and the sender's own state. It does not look at <code>ready</code> to decide whether to offer a word.</p>
+</vx-step>
+<vx-step title="Cycle 3: both high, so A0 moves" focus="xfer take" row="3">
+<p><code>valid</code> and <code>ready</code> are both 1, so <code>xfer</code> is 1. On the closing edge two things happen at once: the receiver stores <code>A0</code> into <code>got</code>, and the sender, knowing the word was taken, moves on to <code>A1</code>.</p>
+</vx-step>
+<vx-step title="Cycle 4: the receiver is busy" focus="rdy vld:3" row="4">
+<p><code>busy</code> drives <code>ready</code> to 0. <code>valid</code> is 1 and <code>ready</code> is 0: no transfer. This is <strong>backpressure</strong>, the receiver slowing the sender down. Nothing is lost, because of what the sender does next.</p>
+</vx-step>
+<vx-step title="Cycle 5: the sender holds" focus="vld:3 nxt:2" row="5">
+<p><code>xfer</code> was 0, so neither <code>valid</code> nor <code>data</code> changed: the sender still offers <code>A1</code>. This is the sender's duty under the protocol. Backpressure delays a word; the word waits in the sender's own register until it is taken.</p>
+</vx-step>
+<vx-step title="Cycle 6: ready returns, A1 moves" focus="xfer take" row="6">
+<p>The first cycle with both signals high since the stall. <code>A1</code> transfers on its closing edge, two cycles late and intact.</p>
+</vx-step>
+<vx-step title="Cycle 7: back to back" focus="vld:3 nxt:2" row="7">
+<p><code>A2</code> is offered and taken in the very next cycle. <code>valid</code> never went low between words and did not need to: each edge with both signals high is one transfer, so a steady stream moves one word per cycle.</p>
+</vx-step>
+<vx-step title="Cycle 8: valid low, data meaningless" focus="nxt" row="8">
+<p><code>want</code> was 0 at the last transfer, so <code>valid</code> is 0. <code>data</code> shows <code>A3</code>, but with <code>valid</code> low the receiver must ignore it. Count the cycles with <code>xfer</code> = 1: three, and three words arrived.</p>
+</vx-step>
+<vx-trace id="hs" clock="clk" view="wave" caption="Signals during each cycle. A transfer happens on the edge that ends a cycle with `xfer` = 1">
+<script type="text/plain">
+Cycle | want | valid | data | ready | xfer | got
+1     | 0    | 0     | A0   | 1     | 0    | --
+2     | 1    | 0     | A0   | 1     | 0    | --
+3     | 1    | 1     | A0   | 1     | 1    | --
+4     | 1    | 1     | A1   | 0     | 0    | A0
+5     | 1    | 1     | A1   | 0     | 0    | A0
+6     | 1    | 1     | A1   | 1     | 1    | A0
+7     | 0    | 1     | A2   | 1     | 1    | A1
+8     | 0    | 0     | A3   | 1     | 0    | A2
+</script>
+</vx-trace>
+</vx-steps>
+
+<vx-code id="src" lang="verilog">
+<script type="text/plain">
+§legend snd teal Sender: owns valid and data
+§legend rcv magenta Receiver: owns ready
+§legend - - Structural
+§ snd | Sender
+module sender (
+    input  wire       clk, rst,
+    input  wire       want,     // the logic behind has another word
+    output reg        valid,
+    output reg  [7:0] data,
+    input  wire       ready
+);
+§§
+The sender's outputs are `valid` and `data`. Both are registers here, which is the usual and safest choice: nothing combinational runs from an input of this module to its outputs.
+
+`ready` is its only input from the other side.
+§ snd #xfer
+    wire xfer = valid & ready;      // a word moves on this edge
+§§
+The transfer condition, written once and reused. Every piece of sender state that means "the word was taken" must use `xfer`, never `ready` alone and never `valid` alone.
+§ snd #vld
+    always @(posedge clk)
+        if (rst)                valid <= 1'b0;
+        else if (xfer | ~valid) valid <= want;
+§§
+`valid` is 0 in reset, so nothing is offered before both sides are out of reset.
+
+Line 3 is the rule this page is about. `valid` may change only when the sender is empty (`~valid`) or its word has just been taken (`xfer`). In every other cycle, which means `valid` 1 and `ready` 0, it holds.
+
+When it does change, the new value is `want`. `ready` only tells the sender when the current word has gone; it never decides whether to offer one.
+§ snd #nxt
+    always @(posedge clk)
+        if (rst)       data <= 8'hA0;
+        else if (xfer) data <= data + 8'd1;
+endmodule
+
+§§
+`data` advances only on a transfer. While the sender is stalled it keeps showing the same word.
+
+After the last transfer `data` has already moved to the next value although `valid` is 0. That is allowed: `data` carries no meaning while `valid` is low.
+§ rcv | Receiver
+module receiver (
+    input  wire       clk,
+    input  wire       valid,
+    input  wire [7:0] data,
+    output wire       ready,
+    input  wire       busy,     // the logic behind cannot take a word now
+    output reg  [7:0] got
+);
+§§
+The receiver's only output to the other side is `ready`.
+§ rcv #rdy
+    assign ready = ~busy;
+§§
+The receiver may compute `ready` from anything it likes: its own state, as here, or even the incoming `valid`. It may raise `ready` before a word is offered, and it may drive `ready` low again without having taken anything.
+
+The freedom is deliberately one-sided. The next section shows why.
+§ rcv #take
+    always @(posedge clk)
+        if (valid & ready) got <= data;
+endmodule
+§§
+The receiver uses the same condition as the sender's `xfer`. Both sides evaluate `valid & ready` on the same edge and so always agree on whether a word moved. That agreement is the whole protocol.
+</script>
+</vx-code>
+</div>
+
+<section class="vx-prose">
+<h2>Why valid must not wait on ready</h2>
+<p>The receiver is allowed to wait: "I will raise <code>ready</code> once I see <code>valid</code>" is legal and common, for example a receiver that only wakes up when there is work. If the sender were also allowed to wait ("I will raise <code>valid</code> once I see <code>ready</code>"), a legal sender could meet a legal receiver and each would wait for the other forever. The protocol breaks the tie by giving the waiting right to one side only. The sender must offer its word unprompted and keep offering it.</p>
+<p>Try the nine pairings. <code>want</code> is 1 throughout and the receiver is busy in cycles 3 and 4.</p>
+</section>
+
+<div class="lab" id="lab">
+  <div><h3>Pair a sender with a receiver</h3><p class="sub">Each option is the one line that drives the signal. The table is simulated from those two lines.</p></div>
+  <div class="pick">
+    <label>Sender drives valid<select id="p-s">
+      <option value="s1">reg: if (xfer | ~valid) valid &lt;= want</option>
+      <option value="s2">wire: valid = want &amp; ready</option>
+      <option value="s3">reg: if (~valid) valid &lt;= want &amp; ready</option>
+    </select></label>
+    <label>Receiver drives ready<select id="p-r">
+      <option value="r1">wire: ready = ~busy</option>
+      <option value="r2">wire: ready = valid &amp; ~busy</option>
+      <option value="r3">reg: ready &lt;= valid &amp; ~busy</option>
+    </select></label>
+  </div>
+  <div class="simwrap"><table class="sim" id="sim"></table></div>
+  <div class="verdict" id="verdict"></div>
+</div>
+
+<section class="vx-prose">
+<h2>Combinational loops, as timing paths</h2>
+<p>A <strong>combinational</strong> signal is computed by gates alone from other signals in the same cycle, with no flip-flop in between. The timing lesson's picture applies directly: a timing path starts at a flop's output and ends at a flop's input. A flop ends a path, so whatever happens before it does not add to the path after it.</p>
+<p>When the receiver computes <code>ready</code> from <code>valid</code>, and the sender's <code>valid</code> comes from a flop, the result is one ordinary path. When the sender also computes <code>valid</code> from <code>ready</code> with gates, the signal chases its own tail through two blocks and never meets a flop.</p>
+</section>
+
+<div class="paths">
+<figure>
+<svg viewBox="0 0 340 150" role="img" aria-label="A flop in the sender drives valid into a LUT in the receiver, whose output ready returns to the flop's input">
+  <rect class="box" x="8" y="22" width="124" height="112" rx="8"/><text x="16" y="16" class="m">sender</text>
+  <rect class="box" x="208" y="22" width="124" height="112" rx="8"/><text x="216" y="16" class="m">receiver</text>
+  <rect class="ff" x="40" y="40" width="64" height="76" rx="5"/><text x="72" y="74" text-anchor="middle">flop</text><text x="72" y="90" text-anchor="middle" class="m">valid</text>
+  <rect class="lut" x="236" y="40" width="64" height="76" rx="5"/><text x="268" y="82" text-anchor="middle" class="luttx">LUT</text><text x="268" y="129" text-anchor="middle" class="m">valid &amp; ~busy</text>
+  <path class="w" d="M104 56 H228"/><path class="ah" d="M236 56 l-9 -4.5 v9z"/><text x="170" y="50" text-anchor="middle">valid</text><text x="112" y="70" class="m">Q: path starts</text>
+  <path class="w" d="M236 100 H112"/><path class="ah" d="M104 100 l9 -4.5 v9z"/><text x="170" y="118" text-anchor="middle">ready</text><text x="112" y="92" class="m">D: path ends</text>
+</svg>
+<figcaption><b>Legal.</b> Flop output, through the receiver's logic, back to the flop's input. One flop-to-flop path that the timing tools can measure. It may be long (two blocks and two nets, a <strong>net</strong> being the wire between cells), which is what a skid buffer is for, but it is well defined.</figcaption>
+</figure>
+<figure>
+<svg viewBox="0 0 340 150" role="img" aria-label="A LUT in the sender computes valid from ready while a LUT in the receiver computes ready from valid, forming a ring with no flop">
+  <rect class="box" x="8" y="22" width="124" height="112" rx="8"/><text x="16" y="16" class="m">sender</text>
+  <rect class="box" x="208" y="22" width="124" height="112" rx="8"/><text x="216" y="16" class="m">receiver</text>
+  <rect class="lut" x="40" y="40" width="64" height="76" rx="5"/><text x="72" y="82" text-anchor="middle" class="luttx">LUT</text><text x="72" y="129" text-anchor="middle" class="m">want &amp; ready</text>
+  <rect class="lut" x="236" y="40" width="64" height="76" rx="5"/><text x="268" y="82" text-anchor="middle" class="luttx">LUT</text><text x="268" y="129" text-anchor="middle" class="m">valid &amp; ~busy</text>
+  <path class="w bad" d="M104 56 H228"/><path class="ah bad" d="M236 56 l-9 -4.5 v9z"/><text x="170" y="50" text-anchor="middle">valid</text>
+  <path class="w bad" d="M236 100 H112"/><path class="ah bad" d="M104 100 l9 -4.5 v9z"/><text x="170" y="118" text-anchor="middle">ready</text>
+  <text x="170" y="82" text-anchor="middle" class="m">no flop in the ring</text>
+</svg>
+<figcaption><b>A combinational loop.</b> There is no start point and no end point, so there is no path to time. Each module is fine on its own; the loop only exists once they are connected, which is why it tends to appear late, at integration.</figcaption>
+</figure>
+</div>
+
+<div class="vx-cards">
+<h2>What a loop does, and how you find out</h2>
+<div><h3>It may latch, oscillate or just sit there</h3><p>The ring above has two stable states (both 0, or both 1 while <code>want</code> and <code>~busy</code> hold), so it behaves like an unintended latch. Add an inversion and it becomes an oscillator. Simulation and hardware need not agree on which you get.</p></div>
+<div><h3>The tools report it, in different places</h3><p>Synthesis and timing analysis flag combinational loops rather than time them; treat that message as an error even where the tool calls it a warning. The exact message names for Vivado and for Yosys and nextpnr were not checked against their documentation for this page, so search the log for "loop".</p></div>
+<div><h3>The design rule that prevents it</h3><p>Never compute <code>valid</code> from <code>ready</code> with gates. A stricter house rule is to allow no combinational path from any input of a block to any of its outputs. The memory-mapped AXI specification has it in so many words ("There must be no combinatorial paths between input and output signals", read in the 2010 issue; the current issue was not checked). The AXI-Stream specification does not state it. A plain register stage satisfies it for <code>valid</code> and <code>data</code>; a skid buffer does so for <code>ready</code>.</p></div>
+</div>
+
+<section class="vx-prose">
+<h2>The rules as checks you can run</h2>
+<p>The hold rule can be written as assertions and left in the sender's source. A formal tool or a simulator then tells you the cycle in which a sender broke it. These are immediate assertions inside a clocked block, the style the open-source formal flow (Yosys with SymbiYosys) accepts; a SystemVerilog simulator, including Vivado's, runs the same lines when the file is compiled as SystemVerilog. They were not run for this page.</p>
+</section>
+
+<vx-code id="chk" lang="verilog">
+<script type="text/plain">
+§ | Setup
+`ifdef FORMAL
+    reg seen = 1'b0;                       // $past is meaningless on the first edge
+    always @(posedge clk) seen <= 1'b1;
+§§
+`$past(x)` is the value `x` had at the previous clock edge. On the very first edge there is no previous value, so `seen` switches the checks on from the second edge.
+§ | Reset
+    always @(posedge clk)
+        if (seen && $past(rst)) assert (!valid);
+§§
+Coming out of reset, `valid` is 0. A sender that offers a word while the receiver is still in reset may have it "taken" by logic that is not yet in a known state.
+§ | Hold
+    always @(posedge clk)
+        if (seen && !rst && !$past(rst))
+            if ($past(valid) && !$past(ready)) begin
+                assert (valid);                 // no retracting an offer
+                assert (data == $past(data));   // no swapping the word
+            end
+`endif
+§§
+If the last cycle was a stall (`valid` 1, `ready` 0), then this cycle `valid` is still 1 and `data` is the same word.
+
+The first assertion catches a sender that drives `valid` low when `ready` goes away, the registered form of "waiting on `ready`". The second catches a sender that keeps `valid` high but lets a new word overwrite the stalled one, which is how backpressure does lose data when it is implemented wrongly.
+§
+    // No assertion can say "valid does not wait for ready": that is a
+    // promise about what the sender would have done, not about one trace.
+§§
+The no-waiting rule is a property of the equations, not of any one waveform. Check it by reading the logic that sets `valid`: `ready` may appear only as part of `xfer`, deciding that the old word has gone.
+</script>
+</vx-code>
+
+<div class="vx-cards">
+<h2>Rules to keep</h2>
+<div><h3>1. A transfer is an edge with both high</h3><p>Count transfers, not cycles of <code>valid</code> and not pulses of <code>ready</code>. Any counter, pointer or state that tracks words must advance on <code>valid &amp; ready</code>.</p></div>
+<div><h3>2. The sender never waits for ready</h3><p>It raises <code>valid</code> as soon as it has a word, whatever <code>ready</code> is doing. <code>ready</code> may appear in the sender only to tell it the current word has gone.</p></div>
+<div><h3>3. Once offered, an offer stands</h3><p>From the cycle <code>valid</code> goes high until the transfer, <code>valid</code> stays 1 and <code>data</code> does not change. The receiver is entitled to have looked at the word already.</p></div>
+<div><h3>4. The receiver may do as it likes with ready</h3><p>Raise it early, wait for <code>valid</code>, or drive it low again before any transfer. This is the one-sided freedom that makes rule 2 necessary.</p></div>
+<div><h3>5. Backpressure does not lose data</h3><p>A stalled word waits in the sender. Data is lost only when a sender cannot hold, for example an ADC that produces a sample every cycle regardless. Such a source needs a FIFO in front of the handshake, and a decision about what to do when the FIFO fills.</p></div>
+<div><h3>6. Registered outputs keep blocks composable</h3><p>With <code>valid</code>, <code>data</code> and <code>ready</code> all coming from flops, any two blocks can be connected without creating a loop or a long path. Where <code>ready</code> is combinational, a skid buffer restores that.</p></div>
+</div>
+
+<section class="vx-prose">
+<p><strong>Where the rules come from.</strong> Rules 1 to 4 are the transfer rules of Arm's AXI-Stream specification (IHI 0051B, section 2.2), read for this page, where the signals are <code>TVALID</code> and <code>TREADY</code> and the two sides are called Transmitter and Receiver: "For a transfer to occur, both TVALID and TREADY must be asserted." "A Transmitter is not permitted to wait until TREADY is asserted before asserting TVALID." "Once TVALID is asserted, it must remain asserted until the handshake occurs." "A Receiver is permitted to wait for TVALID to be asserted before asserting TREADY." The reset rule is there too: "During reset, TVALID must be driven LOW."</p>
+<p>Not every valid/ready interface has these rules. Intel's Avalon streaming interface, compared in the AXI-Stream lesson, lets a source change its data before it is accepted. Check the specification of the interface you are connecting to; when designing your own, adopt the rules above.</p>
+</section>
+
+</main>
+<!--kit:script-->
+<script>
+(function(){
+  var N=8, busy=[0,0,1,1,0,0,0,0];
+  var sS=document.getElementById('p-s'), sR=document.getElementById('p-r');
+  function run(s,r){
+    var v=0, rd=0, rows=[], count=0;
+    for(var c=0;c<N;c++){
+      var b=busy[c], valid, ready;
+      if(s==='s2'){
+        // combinational sender: settle from 0
+        valid=0; ready=0;
+        for(var i=0;i<4;i++){
+          ready = r==='r1' ? (b?0:1) : r==='r2' ? (valid&&!b?1:0) : rd;
+          valid = ready?1:0;
+        }
+      } else {
+        valid=v;
+        ready = r==='r1' ? (b?0:1) : r==='r2' ? (valid&&!b?1:0) : rd;
+      }
+      var x=valid&&ready?1:0;
+      if(x) count++;
+      rows.push({b:b,valid:valid,ready:ready,x:x,n:count});
+      // next state
+      if(s==='s1'){ if(x||!v) v=1; }
+      else if(s==='s3'){ if(!v) v=ready?1:0; else if(x) v=1; }
+      if(r==='r3') rd = valid&&!b?1:0;
+    }
+    return {rows:rows,count:count};
+  }
+  function cell(v,cls){return '<td class="'+(cls||(v?'hi':'lo'))+'">'+v+'</td>';}
+  function render(){
+    var s=sS.value, r=sR.value, o=run(s,r), h='<thead><tr><th>Cycle</th>';
+    for(var c=1;c<=N;c++) h+='<th>'+c+'</th>';
+    h+='</tr></thead><tbody>';
+    var defs=[['busy','b'],['valid','valid'],['ready','ready'],['xfer','x']];
+    defs.forEach(function(d){
+      h+='<tr><td>'+d[0]+'</td>';
+      o.rows.forEach(function(row){ h+= d[1]==='x'&&row.x ? cell(1,'x') : cell(row[d[1]]); });
+      h+='</tr>';
+    });
+    h+='<tr><td>words delivered</td>';
+    o.rows.forEach(function(row){h+='<td class="lo">'+row.n+'</td>';});
+    h+='</tr></tbody>';
+    document.getElementById('sim').innerHTML=h;
+    var v=document.getElementById('verdict'), t='';
+    var dead=o.count===0;
+    v.className='verdict'+(dead||s!=='s1'?' bad':'');
+    if(dead && s==='s2' && r==='r2') t='<p><b>Nothing ever moves, and there is a combinational loop.</b> Substitute one line into the other: <code>valid = want &amp; valid &amp; ~busy</code>. <code>valid</code> is defined in terms of itself with no flop in between. It powers up at 0 and 0 satisfies the equation, so it stays there.</p><p>The receiver line is legal. The sender line is the one that breaks the rule.</p>';
+    else if(dead) t='<p><b>Deadlock: '+N+' cycles, no transfer, and it would be the same after a million.</b> The sender is waiting to see <code>ready</code> before it offers a word. The receiver is waiting to see <code>valid</code> before it says ready. There is no combinational loop here: at least one of the two signals is registered, the timing tools are satisfied, and the design still never moves a word.</p><p>The receiver is within its rights. The sender is not.</p>';
+    else if(s==='s1') t='<p><b>Works: '+o.count+' words in '+N+' cycles.</b> The sender offers its word without looking at <code>ready</code> and holds it through the stall.'+(r==='r2'?' The receiver waits for <code>valid</code>, combinationally. That is legal, and it is the path drawn as "Legal" below.':r==='r3'?' The receiver waits for <code>valid</code> and registers <code>ready</code>, so it answers a cycle late. Because the sender holds, nothing is lost. Notice that it also reacts to <code>busy</code> a cycle late and so takes a word in a cycle where <code>busy</code> is 1. That is a problem for this receiver to solve (the skid buffer lesson), not a protocol violation.':' This legal sender works with all three receivers; try them.')+'</p>';
+    else t='<p><b>Moves '+o.count+' words, but only because this receiver happens not to wait.</b> The sender line is still illegal: change the receiver to one that waits for <code>valid</code> and the same sender deadlocks.'+(s==='s2'?' It also puts gates between <code>ready</code> and <code>valid</code>, so <code>valid</code> goes low the moment <code>ready</code> does: the offer is retracted during the stall in cycles 3 and 4.':'')+'</p>';
+    v.innerHTML=t;
+  }
+  sS.addEventListener('change',render); sR.addEventListener('change',render); render();
+})();
+</script>
+</body>
+</html>

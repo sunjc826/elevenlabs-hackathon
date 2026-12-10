@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timing constraints</title>
+<!--kit:head-->
+<style>
+.unit{display:flex;flex-direction:column;gap:22px}
+.lab{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:14px}
+.lab h3{font-size:14.5px;font-weight:600;margin:0}
+.lab .sub{font-size:13.5px;color:var(--muted);margin:2px 0 0;max-width:78ch}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px 24px}
+.ctl label{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.ctl input[type=range]{width:100%;accent-color:var(--accent)}
+.ctl output{font:500 13.5px var(--mono);color:var(--ink);text-transform:none;letter-spacing:0}
+.edges svg{width:100%;height:auto;display:block}
+.edges text{font:11px var(--mono);fill:var(--muted)}
+.edges .ln{stroke:var(--line);stroke-width:1}
+.edges .a{stroke:var(--vx-teal);stroke-width:2}
+.edges .b{stroke:var(--vx-magenta);stroke-width:2}
+.edges .t{stroke:var(--vx-red);stroke-width:2.5;fill:none}
+.edges .tf{fill:var(--vx-red)}
+.edges .la{fill:var(--vx-teal);font-weight:600}.edges .lb{fill:var(--vx-magenta);font-weight:600}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+.stats div{border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.stats small{display:block;font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.stats b{font-family:var(--mono);font-weight:500;font-size:17px}
+.stats b.bad{color:var(--vx-red)}
+.stats span{display:block;font-size:12px;color:var(--muted)}
+.verdict{border-left:3px solid var(--vx-amber);padding:4px 0 4px 12px;font-size:14px;max-width:80ch}
+.verdict b{font-weight:600}
+.paths{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+.paths figure{margin:0;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.paths figcaption{font-size:13.5px;color:var(--muted);margin-top:6px}
+.paths figcaption b{color:var(--ink);font-weight:600}
+.paths svg{width:100%;height:auto;display:block}
+.paths text{font:12px var(--sans);fill:var(--ink)}
+.paths text.m{fill:var(--muted);font-size:11px}
+.paths .ffa{fill:none;stroke:var(--vx-teal);stroke-width:1.6}
+.paths .ffb{fill:none;stroke:var(--vx-magenta);stroke-width:1.6}
+.paths .w{fill:none;stroke:var(--ink);stroke-width:1.5}
+.paths .wc{fill:none;stroke:var(--muted);stroke-width:1.2;stroke-dasharray:4 3}
+.paths .ah{fill:var(--ink)}
+.paths .hl{stroke:var(--vx-green);stroke-width:5;opacity:.45;fill:none;stroke-linecap:round}
+.cmp{border-collapse:collapse;font-size:14px;width:100%;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.cmp th,.cmp td{border-bottom:1px solid var(--line);padding:9px 12px;text-align:left;vertical-align:top}
+.cmp tr:last-child td{border-bottom:0}
+.cmp th{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.cmp td:first-child{white-space:nowrap}
+.cmp .y{color:var(--vx-green);font-weight:600}.cmp .n{color:var(--vx-red);font-weight:600}.cmp .p{color:var(--vx-amber);font-weight:600}
+.cmpwrap{overflow-x:auto}
+</style>
+</head>
+<body>
+<main class="vx-page">
+
+<header class="vx-header">
+<h1>Timing constraints</h1>
+<p>The timing lesson measured slack against a clock period. The tool only knows that period, and which paths the period applies to, because a constraint file says so. This page covers the three kinds of statement in that file: what the clocks are, which paths are exempt or relaxed, and how the clock domain crossings you already know are bounded. Vivado's XDC language can say all three. The iCE40 flow can say only the first, and the page is exact about where it stops.</p>
+</header>
+
+<section class="vx-prose">
+<h2>Clock definitions</h2>
+<p>A constraint does not change the hardware. It tells the timing analyser what to assume, and place and route then works to satisfy the analyser. A clock the tool has not been told about is a clock whose paths are checked against nothing, or against a default that has no relation to your design.</p>
+</section>
+
+<vx-code id="clk" lang="tcl bash" columns="code code note" heads="Vivado: XDC|Yosys + nextpnr-ice40|What to know">
+<script type="text/plain">
+§ | A clock on a pin
+create_clock -name wclk -period 10.000 \
+    [get_ports wclk]
+§§
+# in the .pcf file, beside set_io:
+set_frequency wclk 100
+
+# or for every clock at once:
+nextpnr-ice40 ... --freq 100
+§§
+Vivado takes a period in nanoseconds and attaches it to a port. `-waveform {rise fall}` may follow when the duty cycle is not 50%.
+
+nextpnr takes a frequency in megahertz and attaches it to a net by name. `--freq` is the fallback for every clock without its own constraint, and if you give neither, the fallback is 12 MHz. A design meant for 48 MHz then "passes" a check that means nothing.
+§ | Other ways in, at home
+# (XDC is the one route)
+§§
+# Python, run with --pre-pack clocks.py
+ctx.addClock("wclk", 100)
+
+# SDC, loaded with --sdc top.sdc
+create_clock -period 10.0 [get_ports wclk]
+§§
+nextpnr documents two routes, `--freq` and the Python call. The source has two more: the PCF line above and an SDC reader.
+
+The SDC reader is narrow. Of `create_clock` it honours `-period` and nothing else (`-name` is read and discarded). The next sections say what it does with every other command.
+§ | Clocks made inside the device
+# MMCM and PLL outputs: nothing to write.
+# Vivado derives them from the input clock.
+
+# A clock made by your own logic:
+create_generated_clock -name clk_div2 \
+    -source [get_pins div_reg/C] \
+    -divide_by 2 [get_pins div_reg/Q]
+§§
+# SB_PLL40_* outputs: nothing to write,
+# if the PLL's input net is constrained.
+# The log shows:
+#   Derived frequency constraint of
+#   48.0 MHz for net clk48
+
+# A clock made by your own logic:
+set_frequency clk_div2 50
+§§
+Both tools work out a PLL's output frequency from its settings once they know the input. nextpnr cannot for a PLL in external-feedback mode and says so in the log. It also knows the UP5K's internal oscillator, `SB_HFOSC`.
+
+For a divider built from a flop, Vivado can be told the relationship to the parent clock, so paths between the two are timed correctly. nextpnr can only be told a frequency for the new net.
+§ | Pins that are not clocks
+set_input_delay  -clock wclk -max 2.0 \
+    [get_ports din]
+set_output_delay -clock wclk -max 1.5 \
+    [get_ports dout]
+§§
+# not expressible
+§§
+An input delay states how late after the clock edge an outside device delivers data, so the path from the pin to the first flop can be timed. An output delay does the same for the path out.
+
+nextpnr's SDC reader stops with "Unsupported SDC command" on these. At home, register inputs and outputs in the flop nearest the pin and check the interface on the bench.
+</script>
+</vx-code>
+
+<section class="vx-prose">
+<h2>What the tool assumes between two clocks</h2>
+<p>Give Vivado two clocks and nothing else, and it treats them as related. In AMD's words: "By default, the Vivado IDE times paths between all clocks in your design." For a path from one to the other it lays the two edge trains side by side, finds the launch edge and the following capture edge that are closest together, and uses that gap as the time allowed. For clocks that really are unrelated the gap is an accident of the two numbers. Try it.</p>
+</section>
+
+<div class="lab">
+  <div><h3>The tightest edge pair</h3><p class="sub">Both clocks drawn as if they rose together at time 0, which is what "related" means. Each tick is a rising edge.</p></div>
+  <div class="ctl">
+    <label>Launch clock period <output id="o-a"></output><input type="range" id="i-a" min="4" max="20" step="0.5" value="10"></label>
+    <label>Capture clock period <output id="o-b"></output><input type="range" id="i-b" min="4" max="20" step="0.5" value="8"></label>
+  </div>
+  <div class="edges" id="edges"></div>
+  <div class="stats" id="stats"></div>
+  <div class="verdict" id="verdict"></div>
+</div>
+
+<section class="vx-prose">
+<h2>Constraining an async FIFO, one line at a time</h2>
+<p>The async FIFO lesson's design has a write clock <code>wclk</code>, here 10 ns, and a read clock <code>rclk</code>, 8 ns. Its Gray-coded write pointer <code>wgray</code> is sampled in the read domain by the two-flop synchroniser <code>wgray_r1</code>, <code>wgray_r2</code>. Step through to see what each added constraint makes Vivado do with that crossing. The table is a status board, one row per version of the file.</p>
+</section>
+
+<div class="unit">
+<vx-steps for="xdc status">
+<vx-step title="Four versions of one constraint file">
+<p>The listing is the finished file. The steps add its parts in the order people usually try them, including the tempting line that should not be there.</p>
+</vx-step>
+<vx-step title="Version 1: the clocks and nothing else" focus="clocks" row="1">
+<p>Vivado treats <code>wclk</code> and <code>rclk</code> as related and gives the pointer crossing the tightest gap between their edges: 2 ns. The path cannot meet it and does not need to. The report fills with violations that are not real, and place and route spends its effort on them at the expense of paths that are.</p>
+</vx-step>
+<vx-step title="Version 2: declare the clocks asynchronous" focus="groups" row="2">
+<p>The violations vanish, because every path between the two clocks is now ignored, in both directions. That is the problem. Nothing limits how long each bit of <code>wgray</code> takes to reach <code>wgray_r1</code>, or how different those times are from bit to bit.</p>
+</vx-step>
+<vx-step title="Why unbounded is unsafe for a Gray pointer" focus="groups" row="2">
+<p>A Gray pointer is safe to sample because consecutive values differ in one bit. That holds at the source flops. If bit 0 takes 1 ns to arrive and bit 2 takes 14 ns, the read side can see bit 0 from the newest value and bit 2 from a value two increments old: a pointer that never existed. The synchroniser cannot repair that; it only handles metastability.</p>
+</vx-step>
+<vx-step title="Version 3: bound the delay instead" focus="maxd" row="3">
+<p>Remove the clock groups line and bound the crossing: the delay from each <code>wgray</code> flop to its <code>wgray_r1</code> flop must be under 8 ns. <code>-datapath_only</code> tells Vivado to measure only the path itself and to forget how the two clocks' edges line up. It also switches the hold check off for these paths.</p>
+</vx-step>
+<vx-step title="Version 4: bound the spread between bits" focus="skew" row="4">
+<p><code>set_bus_skew</code> adds the missing guarantee: the bits of the pointer arrive within 8 ns of one another, counted at the capturing flops. Each bit is individually on time and the bits are mutually consistent. The same two lines are repeated for the read pointer going the other way.</p>
+</vx-step>
+<vx-step title="The rest of the file" focus="data rst" row="4">
+<p>Two more crossings remain. The stored words are read by <code>rclk</code> long after <code>wclk</code> wrote them, so a bound of one write period is ample. The reset synchronisers' asynchronous inputs have no timing relationship to anything and are declared false paths, the one place in this file where that is the right tool.</p>
+</vx-step>
+<vx-trace id="status" caption="How Vivado treats the `wgray` to `wgray_r1` crossing under each version of the file">
+<script type="text/plain">
+Version         | Time allowed | Hold check | Spread between bits | False violations
+1 clocks only   | 2.0 ns       | on         | under 2 ns          | many
+2 clock groups  | no limit     | off        | no limit            | none
+3 max delay     | 8.0 ns       | off        | up to 8 ns          | none
+4 plus bus skew | 8.0 ns       | off        | 8.0 ns, checked     | none
+</script>
+</vx-trace>
+</vx-steps>
+
+<vx-code id="xdc" lang="tcl">
+<script type="text/plain">
+§legend ok teal Belongs in the file
+§legend no red Tempting, and wrong here
+§ ok #clocks | Clocks
+create_clock -name wclk -period 10.000 [get_ports wclk]
+create_clock -name rclk -period  8.000 [get_ports rclk]
+§§
+Two primary clocks from two unrelated oscillators. Vivado has no way to know they are unrelated; to it these are two periodic waveforms that both start at time 0.
+§ no #groups | The blanket exemption
+# set_clock_groups -asynchronous -group wclk -group rclk
+§§
+"Timing is ignored in both directions between grouped clocks." It is one line and it silences every crossing, which is why it is popular.
+
+It also outranks everything else. AMD's constraint guide: "The clock group constraint cannot be overridden", and for crossings that need a bound, "Do not use set_clock_groups ... because it overrides set_max_delay by priority." With this line present, the lines below would be accepted and do nothing.
+
+It is the right tool only when every crossing between the two clocks is a plain single-bit synchroniser with no bus to keep together.
+§ ok #maxd | Bound each pointer bit
+set_max_delay -datapath_only 8.000 \
+    -from [get_cells wgray_reg[*]] -to [get_cells wgray_r1_reg[*]]
+set_max_delay -datapath_only 8.000 \
+    -from [get_cells rgray_reg[*]] -to [get_cells rgray_w1_reg[*]]
+§§
+`-datapath_only`, per the command reference: "Only the Clock-to-Q delay of the first flop, the wire delay between the flops, and the setup time of the second flop should be considered." It must have a `-from`, and "the hold check for the specified path is automatically defined as a false path".
+
+The value: AMD's methodology guide says for Gray-coded buses "it is usually sufficient to use the source clock period", and that "the minimum of the source and destination clock periods is also a good option". 8 ns is that minimum.
+§ ok #skew | Keep the bits together
+set_bus_skew 8.000 \
+    -from [get_cells wgray_reg[*]] -to [get_cells wgray_r1_reg[*]]
+set_bus_skew 8.000 \
+    -from [get_cells rgray_reg[*]] -to [get_cells rgray_w1_reg[*]]
+§§
+Bus skew is the "largest capture-time difference across all paths covered by one set_bus_skew constraint". AMD lists "Gray-coded bus transfer, such as in asynchronous FIFOs" first among its uses.
+
+It is "a timing assertion, not a timing exception": it does not relax anything and sits outside the precedence order. It is "only optimized by the route_design command" and is not part of the ordinary timing summary; read it with `report_bus_skew`.
+
+The 8 ns figure is this page's reasoning, not a quoted rule: keep the spread under the shorter clock period so that two successive pointer values cannot overlap at the receiver.
+§ ok #data | The stored data
+set_max_delay -datapath_only 10.000 \
+    -from [get_clocks wclk] -to [get_cells rdata_reg[*]]
+§§
+A word sits in the memory for at least two read-clock cycles before the read side is told it exists, because that news travels through the pointer synchroniser. The path only needs a bound so it cannot become absurdly long.
+
+This line assumes a design that registers the read data in `rdata_reg`. Adapt the endpoints to your FIFO.
+§ ok #rst | Reset synchroniser inputs
+set_false_path -to [get_pins -hier -filter {NAME =~ *u_rst*/ff_reg[*]/CLR}]
+§§
+The asynchronous reset pin of each synchroniser flop from the reset lesson. The external reset has no clock, so there is nothing to time it against.
+
+The synchroniser's output is not exempted. From `rst_n` to the flops it resets is an ordinary path in one clock domain, checked for recovery and removal like any other.
+</script>
+</vx-code>
+</div>
+
+<div class="paths">
+<figure>
+<svg viewBox="0 0 360 150" role="img" aria-label="A flop clocked by wclk drives a wire to a flop clocked by rclk. The path from the first flop's output to the second flop's input is highlighted; the two clock wires are dashed.">
+  <rect class="ffa" x="40" y="40" width="64" height="64" rx="5"/><text x="72" y="70" text-anchor="middle">wgray</text><text x="72" y="86" text-anchor="middle" class="m">flop</text>
+  <rect class="ffb" x="256" y="40" width="64" height="64" rx="5"/><text x="288" y="70" text-anchor="middle">wgray_r1</text><text x="288" y="86" text-anchor="middle" class="m">flop</text>
+  <path class="hl" d="M104 60 H256"/>
+  <path class="w" d="M104 60 H248"/><path class="ah" d="M256 60 l-9 -4.5 v9z"/>
+  <text x="180" y="52" text-anchor="middle">clock-to-Q + wire + setup</text>
+  <text x="180" y="78" text-anchor="middle" class="m">counted: must be under 8 ns</text>
+  <path class="wc" d="M72 138 V104"/><text x="72" y="148" text-anchor="middle" class="m">wclk</text>
+  <path class="wc" d="M288 138 V104"/><text x="288" y="148" text-anchor="middle" class="m">rclk</text>
+  <text x="180" y="128" text-anchor="middle" class="m">not counted: when either clock edge arrives</text>
+</svg>
+<figcaption><b>What <code>-datapath_only</code> measures.</b> A normal setup check compares two clock edges and so includes how long each clock takes to reach its flop. Between unrelated clocks those arrival times mean nothing, so this option drops them and keeps the part that is physical: one flop's output to the next flop's input.</figcaption>
+</figure>
+<figure>
+<svg viewBox="0 0 360 150" role="img" aria-label="Three bits of a bus travel from source flops to destination flops over wires of different lengths; the spread of their arrival times is marked.">
+  <text x="20" y="34" class="m">wgray[0]</text><path class="w" d="M84 30 H180"/><path class="ah" d="M188 30 l-9 -4.5 v9z"/><text x="196" y="34" class="m">arrives 1.2 ns</text>
+  <text x="20" y="64" class="m">wgray[1]</text><path class="w" d="M84 60 H230"/><path class="ah" d="M238 60 l-9 -4.5 v9z"/><text x="246" y="64" class="m">arrives 3.0 ns</text>
+  <text x="20" y="94" class="m">wgray[2]</text><path class="w" d="M84 90 H270"/><path class="ah" d="M278 90 l-9 -4.5 v9z"/><text x="286" y="94" class="m">6.9 ns</text>
+  <path class="hl" d="M188 122 H278"/><text x="233" y="140" text-anchor="middle" class="m">bus skew: 5.7 ns between first and last</text>
+</svg>
+<figcaption><b>What <code>set_bus_skew</code> measures.</b> Every bit here meets an 8 ns maximum delay. Bus skew is the separate question of how far apart they land. A Gray pointer or a handshake's data bus needs both answers.</figcaption>
+</figure>
+</div>
+
+<section class="vx-prose">
+<h2>The crossings you know, and their constraints</h2>
+</section>
+
+<div class="cmpwrap">
+<table class="cmp">
+<thead><tr><th>Structure</th><th>Vivado</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>Two-flop synchroniser, one bit</td><td><code>set_max_delay -datapath_only</code> from the source flop to the first synchroniser flop; <code>ASYNC_REG</code> on both synchroniser flops</td><td>One bit has nothing to be skewed against. The bound keeps the crossing's latency sensible. <code>ASYNC_REG</code> makes the placer keep "the flip-flops on a synchronization chain ... placed closely together", which gives the first flop the most time to settle.</td></tr>
+<tr><td>Handshake with held data (request and acknowledge)</td><td>The request and acknowledge bits as above. The data bus: <code>set_max_delay -datapath_only</code> plus <code>set_bus_skew</code></td><td>The data is held still while the request crosses, so it is never sampled while changing. It must have arrived, all bits of it, before the synchronised request is acted on. AMD's bus-skew chapter uses this as its first example.</td></tr>
+<tr><td>Gray-coded pointers</td><td><code>set_max_delay -datapath_only</code> plus <code>set_bus_skew</code></td><td>Walked through above.</td></tr>
+<tr><td>Async FIFO</td><td>Use <code>xpm_fifo_async</code> and write nothing; or constrain your own as above</td><td>AMD: "XPM CDCs provide their own set_max_delay -datapath_only constraints. XPM CDCs are not compatible with the set_clock_groups constraint, which has a higher precedence and will overwrite the constraints in the XPM."</td></tr>
+<tr><td>Reset synchroniser</td><td><code>set_false_path</code> to the synchroniser flops' asynchronous pins; or <code>xpm_cdc_async_rst</code></td><td>Assertion is safe at any time and the release is what the synchroniser is for.</td></tr>
+</tbody>
+</table>
+</div>
+
+<section class="vx-prose">
+<h2>Exceptions inside one clock domain</h2>
+<p>Two more commands relax the default check on paths that are within a single clock. Both are promises you make about the design's behaviour that the tool cannot verify. If the promise is wrong, the report is clean and the hardware fails.</p>
+</section>
+
+<vx-code id="exc" lang="tcl">
+<script type="text/plain">
+§ | False path
+set_false_path -from [get_cells cfg_mode_reg[*]]
+§§
+"Do not time these paths at all." Right for a signal that cannot matter when it changes: a configuration register written once before the datapath is enabled, a test-mode pin tied off in normal use.
+
+It may be narrowed with `-to` and `-through`. Write it as narrowly as the reason allows; a broad false path also hides the real paths it happens to cover.
+§ | Multicycle path, setup
+set_multicycle_path 2 -setup \
+    -from [get_cells acc_reg[*]] -to [get_cells result_reg[*]]
+§§
+"This path has two clock periods, not one." For logic between two registers where the destination loads only every second cycle, because its clock enable (the input that makes a flop ignore an edge when 0) is driven by a divide-by-two.
+
+The default multiplier is 1: launch on one edge, capture on the next. With 2 the capture edge moves one period later.
+§ | Multicycle path, hold
+set_multicycle_path 1 -hold \
+    -from [get_cells acc_reg[*]] -to [get_cells result_reg[*]]
+§§
+The line people forget. AMD: "When you change setup, the tool also shifts the hold relationships to match the new edges." Moving the setup capture edge one period later moves the hold check one period later too, and the tool would then pad the path with delay to meet a hold requirement that does not exist.
+
+The formula from the guide is "Hold cycles = setup path multiplier - 1 - hold path multiplier". With 2 and 1 that is 0: hold is checked at the launch edge, where it belongs. The rule of thumb is a hold multiplier one less than the setup multiplier.
+§ | Order of precedence
+# highest   set_clock_groups
+#           set_false_path
+#           set_max_delay / set_min_delay
+# lowest    set_multicycle_path
+§§
+When two exceptions cover the same path the higher one wins, whatever order they appear in the file. This is the order from AMD's constraint guide, and it is why the clock-groups line in the FIFO file disables the maximum delays under it.
+</script>
+</vx-code>
+
+<section class="vx-prose">
+<h2>What nextpnr-ice40 can and cannot express</h2>
+<p>At home the list is short. This table is from nextpnr's source as it stood when this page was written.</p>
+</section>
+
+<div class="cmpwrap">
+<table class="cmp">
+<thead><tr><th>You want to say</th><th>nextpnr-ice40</th><th>What happens</th></tr></thead>
+<tbody>
+<tr><td>This net is a clock at f MHz</td><td class="y">Yes</td><td><code>--freq</code>, PCF <code>set_frequency</code>, Python <code>ctx.addClock</code>, or SDC <code>create_clock -period</code>.</td></tr>
+<tr><td>PLL and oscillator outputs</td><td class="y">Automatic</td><td>Derived from the constrained PLL input; a constraint of your own on the output overrides it.</td></tr>
+<tr><td>These two clocks are unrelated</td><td class="p">Decided for you</td><td>Two clocks are treated as related only when the tool traces both back to a single common driver. Otherwise they are unrelated, with no option to say so or to say the opposite.</td></tr>
+<tr><td>Bound a crossing's delay</td><td class="n">No</td><td><code>set_max_delay</code> stops the run: "Unsupported SDC command". Paths between unrelated clocks are reported, not checked: a line "Max delay posedge wclk -&gt; posedge rclk: 6.21 ns" with no pass or fail, and no hold check.</td></tr>
+<tr><td>Bound the spread of a bus</td><td class="n">No</td><td>No equivalent of <code>set_bus_skew</code>.</td></tr>
+<tr><td>False path</td><td class="n">No</td><td><code>set_false_path</code> is read, then the log says it "does not do anything(yet)".</td></tr>
+<tr><td>Multicycle path</td><td class="n">No</td><td>"Unsupported SDC command". The path is checked against one period and reported as failing if it needs two.</td></tr>
+<tr><td>Input and output delays, generated clocks, clock groups</td><td class="n">No</td><td>"Unsupported SDC command".</td></tr>
+<tr><td>Keep synchroniser flops together</td><td class="n">No</td><td><code>ASYNC_REG</code> is a Vivado property. Nothing in this flow reads it.</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="vx-cards">
+<h2>Working within that at home</h2>
+<div><h3>Constrain every clock by name</h3><p>One <code>set_frequency</code> line per clock net in the PCF, so nothing falls back to 12 MHz. Then check the log has a "Max frequency for clock" line for each of them.</p></div>
+<div><h3>Read the cross-domain lines yourself</h3><p>For each pair of unrelated clocks nextpnr prints a "Max delay" line and, in the detailed report, a "Critical path report for cross-domain path". Compare the figure with the shorter of the two periods by hand. That is the check <code>set_max_delay -datapath_only</code> would have made. Nothing measures bus skew, but if the largest delay is well under a period the spread cannot exceed it.</p></div>
+<div><h3>Make crossings easy to place</h3><p>No logic between the source flop and the first synchroniser flop, and none between the two synchroniser flops. On a 5280-cell device running at tens of megahertz, a direct flop-to-flop wire is a few nanoseconds against a period of twenty or more, which is where the margin comes from.</p></div>
+<div><h3>Multicycle paths: avoid them</h3><p>A path that really has two cycles will be reported as a failure at home, and you would have to pass <code>--timing-allow-fail</code> and vouch for it yourself. Adding a pipeline register, as in the retiming lesson, turns it into two ordinary paths that the tool can check.</p></div>
+<div><h3>icetime sees one number</h3><p><code>icetime -c</code> checks a single frequency against the slowest path in the whole design. It has no notion of clock domains, so on a two-clock design read nextpnr's report instead.</p></div>
+</div>
+
+<div class="vx-cards">
+<h2>Checking your constraints at work</h2>
+<div><h3>report_cdc</h3><p>Finds every crossing and classifies its structure: a recognised synchroniser, a bus without one, logic in the crossing. AMD notes that it is a "structural analysis" that "does not provide timing information"; it tells you a synchroniser is there, not that its constraint is.</p></div>
+<div><h3>report_clock_interaction and report_bus_skew</h3><p>The first shows, for each pair of clocks, whether paths between them are timed, ignored or partly excepted. The second is the only place bus skew results appear.</p></div>
+<div><h3>report_methodology</h3><p>Its timing checks include "Unknown CDC Logic" (TIMING-9), "Missing Property on Synchronizer" (TIMING-10) and "Overridden Max Delay Datapath Only" (TIMING-24), the last being exactly the clock-groups mistake from the walkthrough.</p></div>
+</div>
+
+<div class="vx-cards">
+<h2>Rules to keep</h2>
+<div><h3>1. Every clock is declared</h3><p>An undeclared clock is an unchecked design. On nextpnr the 12 MHz default makes this failure silent.</p></div>
+<div><h3>2. Crossings are bounded, not ignored</h3><p>A synchroniser handles metastability. Only a delay bound, and for buses a skew bound, makes the bits it samples belong together.</p></div>
+<div><h3>3. An exception is a promise</h3><p>False and multicycle paths remove checks on your word. Scope each one to named registers and write the reason beside it.</p></div>
+<div><h3>4. Know what your tool cannot say</h3><p>Where the constraint does not exist, the design has to be safe by construction and the report has to be read by a person.</p></div>
+</div>
+
+<section class="vx-prose">
+<p><strong>What was checked.</strong> The Vivado command options, quotations, precedence order and methodology check titles were read from AMD's guides (UG903, UG835, UG949, UG912, UG906) for this page. nextpnr's behaviour was read from its source (<code>common/kernel/sdc.cc</code>, <code>command.cc</code>, <code>timing.cc</code>, <code>timing_log.cc</code>, <code>ice40/pcf.cc</code>, <code>ice40/pack.cc</code>) and its constraints document; icetime's from its source. Not confirmed: the exact constraints each XPM macro applies internally; whether nextpnr's placer still gives weight to paths between unrelated clocks; what Vivado reports for a clock with no <code>create_clock</code> at all. The cell and pin names in the FIFO file (<code>wgray_reg</code>, <code>CLR</code> and so on) follow Vivado's usual naming for inferred registers and must be matched to your netlist. The reset false path and the 8 ns skew figure are this page's recommendations, not quotations. The 6.21 ns in the table is an invented example of the line's format. No constraint file on this page was run through either tool.</p>
+</section>
+
+</main>
+<!--kit:script-->
+<script>
+(function(){
+  var iA=document.getElementById('i-a'), iB=document.getElementById('i-b');
+  function gcd(a,b){while(b){var t=a%b;a=b;b=t;}return a;}
+  function ns(p){var s=(p/1000).toFixed(3).replace(/0+$/,'').replace(/\.$/,'');return s+' ns';}
+  function render(){
+    var a=Math.round(parseFloat(iA.value)*1000), b=Math.round(parseFloat(iB.value)*1000);
+    document.getElementById('o-a').textContent=ns(a)+' ('+(1e6/a).toFixed(1)+' MHz)';
+    document.getElementById('o-b').textContent=ns(b)+' ('+(1e6/b).toFixed(1)+' MHz)';
+    var H=a/gcd(a,b)*b, best=Infinity, bl=0, bc=0;
+    for(var t=0;t<H;t+=a){ var c=(Math.floor(t/b)+1)*b; if(c-t<best){best=c-t;bl=t;bc=c;} }
+    var W=Math.min(H+Math.max(a,b), 6*Math.max(a,b)), start=0;
+    if(bc>W){ start=Math.floor((bl-W/2)/a)*a; if(start<0)start=0; }
+    var X0=64, X1=690, y1=34, y2=84;
+    function x(t){return X0+(t-start)/W*(X1-X0);}
+    var s='<svg viewBox="0 0 700 122" role="img" aria-label="Rising edges of the launch and capture clocks with the closest pair marked">';
+    s+='<line class="ln" x1="'+X0+'" x2="'+X1+'" y1="'+y1+'" y2="'+y1+'"/><line class="ln" x1="'+X0+'" x2="'+X1+'" y1="'+y2+'" y2="'+y2+'"/>';
+    s+='<text class="la" x="4" y="'+(y1+4)+'">launch</text><text class="lb" x="4" y="'+(y2+4)+'">capture</text>';
+    var k;
+    for(k=Math.ceil(start/a)*a;k<=start+W;k+=a) s+='<line class="a" x1="'+x(k)+'" x2="'+x(k)+'" y1="'+(y1-12)+'" y2="'+(y1+12)+'"/><text x="'+x(k)+'" y="14" text-anchor="middle">'+(k/1000)+'</text>';
+    for(k=Math.ceil(start/b)*b;k<=start+W;k+=b) s+='<line class="b" x1="'+x(k)+'" x2="'+x(k)+'" y1="'+(y2-12)+'" y2="'+(y2+12)+'"/><text x="'+x(k)+'" y="112" text-anchor="middle">'+(k/1000)+'</text>';
+    s+='<path class="t" d="M'+x(bl)+' '+(y1+12)+' L'+x(bc)+' '+(y2-14)+'"/><circle class="tf" cx="'+x(bc)+'" cy="'+(y2-13)+'" r="3.5"/>';
+    s+='</svg>';
+    document.getElementById('edges').innerHTML=s;
+    var naive=Math.min(a,b), same=a===b;
+    document.getElementById('stats').innerHTML=
+      '<div><small>Time allowed</small><b class="'+(best<naive?'bad':'')+'">'+ns(best)+'</b><span>launch at '+ns(bl)+', capture at '+ns(bc)+'</span></div>'
+     +'<div><small>Pattern repeats every</small><b>'+ns(H)+'</b><span>'+(H/a)+' launch edges, '+(H/b)+' capture edges</span></div>'
+     +'<div><small>Shorter period</small><b>'+ns(naive)+'</b><span>what a sensible bound would be</span></div>';
+    document.getElementById('verdict').innerHTML = same
+      ? '<b>Equal periods: one full period, as for a single clock.</b> If these are two separate oscillators the edges will not really line up as drawn, and the check is still fiction; it just happens to be a comfortable fiction.'
+      : best>=naive ? '<b>These two periods happen to give a workable requirement.</b> Move either slider by half a nanosecond.'
+      : '<b>Vivado would demand that the crossing complete in '+ns(best)+'.</b> The figure comes from how '+ns(a)+' and '+ns(b)+' happen to beat against each other, nothing more. Clock-to-Q alone was 0.5 ns in the timing lesson'+(best<=1000?', so this cannot be met at all':'')+'. This is the source of the large negative slack you see on crossings that have no constraint.';
+  }
+  iA.addEventListener('input',render); iB.addEventListener('input',render); render();
+})();
+</script>
+</body>
+</html>
