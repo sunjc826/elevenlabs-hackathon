@@ -3,11 +3,13 @@
 //   /deck/                 the narrated incident deck (incident-deck/dist, built with --base <base>deck/)
 //   /visualizations/<n>/   each learning page from visualizations/<n>/index.html
 //   /404.html              boots the deck for its own routes, redirects everything else
+//   /manifest.webmanifest, /sw.js, /icons/   the installable, offline-capable app (pages/pwa.mjs)
 // Usage: node pages/build.mjs [--base /elevenlabs-hackathon/]
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { APP, pwaHead, injectHead, writePwa } from './pwa.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.dirname(here);
@@ -110,7 +112,7 @@ function indexPage(items) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Narrated explanations and learning pages</title>
+<title>${APP.name}: narrated explanations and learning pages</title>
 <meta name="description" content="Index of the narrated incident deck and the interactive FPGA learning pages in this repository.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -178,6 +180,7 @@ footer a{color:inherit}
 @media (prefers-reduced-motion:reduce){.card{transition:none}.card:hover{transform:none}}
 </style>
 ${early}
+${pwaHead(base)}
 </head>
 <body>
 <main>
@@ -186,8 +189,8 @@ ${early}
 <span class="seg" role="group" aria-label="View"><button type="button" data-set-view="cards">Cards</button><button type="button" data-set-view="timeline">Timeline</button><button type="button" data-set-view="list">List</button></span>
 <select id="theme" aria-label="Theme"><option value="auto">Theme: Auto</option>${themeNames.map(([id, name]) => `<option value="${id}">${esc(name)}</option>`).join('')}</select>
 </div>
-<h1>Narrated explanations and learning pages</h1>
-<p>One narrated slide deck and ${items.length} interactive pages on FPGA design. Each opens on its own; use the browser's back button to return here.</p>
+<h1>${APP.name}</h1>
+<p>Explanations taken one step at a time. One narrated slide deck and ${items.length} interactive pages on FPGA design. Each opens on its own; use the browser's back button to return here. Installed as an app, everything here also works offline.</p>
 </header>
 <div class="view view-cards">
 <section>
@@ -243,7 +246,8 @@ export function build() {
   const deck = path.join(repo, 'incident-deck/dist');
   const vizDir = path.join(repo, 'visualizations');
   if (!fs.existsSync(path.join(deck, 'index.html'))) throw new Error('incident-deck/dist is missing: run `pnpm build` in incident-deck first');
-  const deckIndex = fs.readFileSync(path.join(deck, 'index.html'), 'utf8');
+  // The deck's own controls sit bottom left, so its link back to the index goes top left.
+  const deckIndex = injectHead(fs.readFileSync(path.join(deck, 'index.html'), 'utf8'), pwaHead(base, { home: 'top' }));
   if (!deckIndex.includes(`${base}deck/assets/`)) throw new Error(`incident-deck/dist was not built with --base ${base}deck/`);
 
   fs.rmSync(out, { recursive: true, force: true });
@@ -251,17 +255,23 @@ export function build() {
   fs.cpSync(deck, path.join(out, 'deck'), { recursive: true });
   // The deck's own fallback files only work at a site root; the root 404.html replaces them.
   for (const f of ['404.html', '_redirects']) fs.rmSync(path.join(out, 'deck', f), { force: true });
+  fs.writeFileSync(path.join(out, 'deck/index.html'), deckIndex);
 
   const items = readVisualizations(vizDir);
   for (const v of items) {
     fs.mkdirSync(path.join(out, 'visualizations', v.slug), { recursive: true });
-    fs.copyFileSync(path.join(vizDir, v.slug, 'index.html'), path.join(out, 'visualizations', v.slug, 'index.html'));
+    fs.writeFileSync(path.join(out, 'visualizations', v.slug, 'index.html'),
+      injectHead(fs.readFileSync(path.join(vizDir, v.slug, 'index.html'), 'utf8'), pwaHead(base, { home: 'bottom' })));
   }
   // /visualizations/ has no page of its own; send it to the index.
   fs.writeFileSync(path.join(out, 'visualizations/index.html'),
     '<!DOCTYPE html><meta charset="utf-8"><title>Learning pages</title><meta http-equiv="refresh" content="0; url=../"><a href="../">Index</a>\n');
   fs.writeFileSync(path.join(out, 'index.html'), indexPage(items));
   fs.writeFileSync(path.join(out, '404.html'), notFoundPage(deckIndex));
+  // Offline copy: everything published, except narration clips the deck no longer plays.
+  const played = new Set(JSON.stringify(JSON.parse(fs.readFileSync(path.join(repo, 'incident-deck/generated/manifest.json'), 'utf8'))).match(/audio\/[\w.-]+\.mp3/g) || []);
+  const app = writePwa(out, base, { skip: rel => rel.startsWith('deck/audio/') && !played.has(rel.slice('deck/'.length)) });
+  console.log(`Offline copy: ${app.files} files, ${(app.bytes / 1048576).toFixed(1)} MB`);
   console.log(`Pages site: index, deck and ${items.length} learning pages (${items.map(v => v.slug).join(', ')}) in ${path.relative(repo, out)}`);
 }
 

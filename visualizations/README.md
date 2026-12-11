@@ -2,7 +2,7 @@
 
 Everything made with the [visual-explanations skill](../.agents/skills/visual-explanations/SKILL.md). Each folder holds `page.src.html` (what was written) and `index.html` (assembled, self-contained). Rebuild all after a kit change with `node .agents/skills/visual-explanations/scripts/assemble.mjs --all`.
 
-The pages are published at https://sunjc826.github.io/elevenlabs-hackathon/ . `pages/build.mjs` builds that site's index from the list below, so a new page appears there once it has a folder here and a line in this list in the same format. The date is the day the page was first made; the index's timeline and date sort use it.
+The pages are published at https://sunjc826.github.io/elevenlabs-hackathon/ . `pages/build.mjs` builds that site's index from the list below, so a new page appears there once it has a folder here and a line in this list in the same format. The date is the day the page was first made; the index's timeline and date sort use it. The site is also an installable app (Stepwise) that works offline; the build adds what that needs to each page as it copies it, so nothing changes in the pages here.
 
 - **Async FIFO step by step** — 2026-12-07 · [`async-fifo/`](async-fifo/index.html) · [artifact](https://claude.ai/artifact/GMAzUiN5GoK4D2kZU5bGFE) · Line-by-line reading of a Verilog async FIFO, with a walkthrough of four pushes until `wfull` rises.
 - **Blocking vs non-blocking** — 2026-12-07 · [`blocking-vs-nonblocking/`](blocking-vs-nonblocking/index.html) · [artifact](https://claude.ai/artifact/U2qvV71RAugyvnQ5a6E9Xa) · Why `=` and `<=` in a clocked block give one flop or three: three near-identical modules fed the same input, traced edge by edge.

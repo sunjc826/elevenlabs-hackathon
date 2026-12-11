@@ -12,6 +12,10 @@ The repository includes a [narrated-explanations skill](.agents/skills/narrated-
 
 The [visual-explanations skill](.agents/skills/visual-explanations/SKILL.md) builds single-file learning artifacts from a dependency-free kit: annotated side-by-side code, step-through walkthroughs and value traces. Its custom elements are the base layer; the narrated-deck library can host the same elements when an explanation needs audio. Every page made with the skill is kept in [`visualizations/`](visualizations/README.md), an untidy-on-purpose dump of sources and assembled pages.
 
+## Published site: Stepwise
+
+The GitHub Pages site at https://sunjc826.github.io/elevenlabs-hackathon/ is an installable web app named **Stepwise**: an index, the incident deck and every learning page. [`pages/build.mjs`](pages/build.mjs) assembles it and [`pages/pwa.mjs`](pages/pwa.mjs) adds the manifest, the icons and a service worker that stores the whole site (about 5.5 MB, narration included) so it works offline once installed. The name is `APP.name` in `pages/pwa.mjs`; the icons in `pages/pwa/` are rendered from `icon.svg`. The repository and the site's address keep the name `elevenlabs-hackathon`.
+
 ## Existing demo: Last Train
 
 A phone-first branching audio mystery demonstrating ElevenLabs narration, generated ambience, and Cloudflare hosting. Nine narrated scenes and four endings. These demonstrate a possible format, not a product commitment.
