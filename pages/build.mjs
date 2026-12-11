@@ -86,6 +86,17 @@ heads.forEach(function(h){h.addEventListener('click',function(){
 sort=h.dataset.sort===sort.by?{by:sort.by,dir:sort.dir==='asc'?'desc':'asc'}:{by:h.dataset.sort,dir:h.dataset.sort==='date'?'desc':'asc'};
 put('index-sort',sort);applySort()})});
 applySort();
+// Install button, only while not installed. Chromium hands over a prompt to show; Safari on iOS has
+// none, so there the button shows where the Add to Home Screen command is.
+var ins=document.getElementById('install'),tip=document.getElementById('install-tip'),ask=null;
+var installed=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+var ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+addEventListener('beforeinstallprompt',function(e){e.preventDefault();ask=e;if(!installed)ins.hidden=false});
+addEventListener('appinstalled',function(){ask=null;ins.hidden=true;tip.hidden=true});
+if(ios&&!installed)ins.hidden=false;
+ins.addEventListener('click',function(){
+if(!ask){tip.hidden=!tip.hidden;return}
+ask.prompt();ask.userChoice.then(function(){ask=null;ins.hidden=true})});
 document.getElementById('tools').hidden=false})()</script>`;
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -132,6 +143,9 @@ main{max-width:1080px;margin:0 auto;padding:40px 20px 64px;display:flex;flex-dir
 .seg button[aria-pressed="true"]{color:var(--accent);border-color:var(--accent);background:var(--code);position:relative}
 .tools button,.tools select{font:inherit;font-size:12.5px;height:26px;padding:0 9px;border-radius:7px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer}
 .tools button:hover,.tools select:hover{border-color:var(--accent);color:var(--accent)}
+.tools #install{color:var(--accent);border-color:var(--accent);font-weight:500}
+header .install-tip{clear:both;margin:0 0 12px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);font-size:13.5px;max-width:none}
+[hidden]{display:none!important}
 .tools button:focus-visible,.tools select:focus-visible{outline:2px solid var(--accent);outline-offset:2px;position:relative}
 h1{font-size:28px;font-weight:600;margin:0 0 6px;text-wrap:balance}
 header p{margin:0;color:var(--muted);max-width:68ch}
@@ -186,9 +200,11 @@ ${pwaHead(base)}
 <main>
 <header>
 <div class="tools" id="tools" hidden>
+<button type="button" id="install" hidden>Install app</button>
 <span class="seg" role="group" aria-label="View"><button type="button" data-set-view="cards">Cards</button><button type="button" data-set-view="timeline">Timeline</button><button type="button" data-set-view="list">List</button></span>
 <select id="theme" aria-label="Theme"><option value="auto">Theme: Auto</option>${themeNames.map(([id, name]) => `<option value="${id}">${esc(name)}</option>`).join('')}</select>
 </div>
+<p class="install-tip" id="install-tip" role="status" hidden>To install on this device: tap Share, then <b>Add to Home Screen</b>.</p>
 <h1>${APP.name}</h1>
 <p>Explanations taken one step at a time. One narrated slide deck and ${items.length} interactive pages on FPGA design. Each opens on its own; use the browser's back button to return here. Installed as an app, everything here also works offline.</p>
 </header>
