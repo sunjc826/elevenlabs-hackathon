@@ -17,7 +17,7 @@ Turn a learning question into one HTML page the user can read and operate. The k
 
 `visualizations/` is the user's dump of everything made with the kit: nothing there needs tidying, and page-specific one-off visuals are welcome. Skim it for an earlier page on a nearby subject before starting. To assemble without saving, use `node scripts/assemble.mjs page.src.html page.html`; without Node, paste `kit/kit.css` into a `<style>` and `kit/kit.js` into a `<script>` at the markers. After changing the kit, `node scripts/assemble.mjs --all` rebuilds every saved page.
 
-Assembling also highlights the listings with VS Code's Light+ and Dark+ themes when the `shiki` package can be resolved from the script (`pnpm install` at the repo root provides it). Without it the script says so and the page uses the kit's simpler built-in highlighter.
+Assembling also tokenizes the listings with VS Code's grammars when the `shiki` package can be resolved from the script (`pnpm install` at the repo root provides it). Without it the script says so and the page uses the kit's simpler built-in highlighter.
 
 The assembled page loads only Google Fonts from outside and runs no network requests, so it works as a claude.ai artifact and offline.
 
@@ -35,6 +35,6 @@ The assembled page loads only Google Fonts from outside and runs no network requ
 
 ## Extending
 
-When a question needs a visual the kit lacks, write it inline in that page first: plain HTML/SVG plus a small script listening for the `vx-step` event. If the same visual is needed a second time, move it into `kit/` as a component and document it in `components.md`. Style only through the kit's CSS tokens so both themes keep working.
+When a question needs a visual the kit lacks, write it inline in that page first: plain HTML/SVG plus a small script listening for the `vx-step` event. If the same visual is needed a second time, move it into `kit/` as a component and document it in `components.md`. Style only through the kit's CSS tokens (`--bg`, `--surface`, `--ink`, `--accent`, the `--vx-` category colours and so on, never a literal colour) so every theme keeps working.
 
 For an audio-led, autoplaying explanation use the `narrated-explanations` skill; the kit's elements can be placed inside those decks too.

@@ -62,24 +62,24 @@
   }, { passive: true, capture: true })
 
   // ---- code rendering ----
-  // A token is a span with class "t <kind>"; the kind sets a light and a dark colour (see kit.css).
+  // A token is a span with class "tk-<kind>": the kind names what the code is, the theme colours it (see themes.css).
   // Identifiers outside keywords, comments and strings become .vx-id spans, which symbol linking uses.
-  const wrap = (text, cls) => cls ? `<span class="t ${cls}">${esc(text)}</span>` : esc(text)
-  const ident = (word, cls) => `<span class="${cls ? `t ${cls} ` : ''}vx-id" data-s="${esc(word)}">${esc(word)}</span>`
+  const wrap = (text, cls) => cls ? `<span class="tk-${cls}">${esc(text)}</span>` : esc(text)
+  const ident = (word, cls) => `<span class="${cls ? `tk-${cls} ` : ''}vx-id" data-s="${esc(word)}">${esc(word)}</span>`
   const linked = (text, cls, isKw) => {
     let html = '', last = 0
     for (const m of text.matchAll(IDENT)) {
-      html += wrap(text.slice(last, m.index), cls) + (isKw(m[0]) ? wrap(m[0], 'k') : ident(m[0], cls))
+      html += wrap(text.slice(last, m.index), cls) + (isKw(m[0]) ? wrap(m[0], 'keyword') : ident(m[0], cls))
       last = m.index + m[0].length
     }
     return html + wrap(text.slice(last), cls)
   }
   // Tokens made at build time by assemble.mjs: a flat [text, n, text, n, …] per line,
-  // where n = 2 * palette class + (1 if the text must not be symbol-linked).
-  const renderTokens = (line, isKw) => {
+  // where n = 2 * (1 + index into the block's list of kinds, 0 for plain text) + (1 if the text must not be symbol-linked).
+  const renderTokens = (line, isKw, kinds) => {
     let html = ''
     for (let i = 0; i < line.length; i += 2) {
-      const cls = line[i + 1] >> 1 ? 't' + (line[i + 1] >> 1) : ''
+      const cls = kinds[(line[i + 1] >> 1) - 1] || ''
       html += line[i + 1] & 1 ? wrap(line[i], cls) : linked(line[i], cls, isKw)
     }
     return html
@@ -131,7 +131,7 @@
     let last = 0
     for (const m of text.matchAll(re)) {
       put(text.slice(last, m.index))
-      put(m[0], m[1] ? 'c' : m[2] ? 's' : m[3] ? 'n' : isKw(m[4]) ? 'k' : 'id')
+      put(m[0], m[1] ? 'comment' : m[2] ? 'string' : m[3] ? 'number' : isKw(m[4]) ? 'keyword' : 'id')
       last = m.index + m[0].length
     }
     put(text.slice(last))
@@ -154,9 +154,9 @@
       const extra = this.getAttribute('keywords')
       const { legend, chunks } = parseListing(source(this))
       // Build-time tokens, one list of lines per code column (null where the language had no grammar).
-      let tokens = []
+      let tokens = [], kinds = []
       const holder = this.querySelector(':scope > script[data-vx-tokens]')
-      if (holder) try { tokens = JSON.parse(holder.textContent).cols || [] } catch { /* fall back */ }
+      if (holder) try { ({ cols: tokens = [], kinds = [] } = JSON.parse(holder.textContent)) } catch { tokens = [] }
       // Backing files, checked and embedded by assemble.mjs: the full text of each file a chunk names
       // with @path, and for each such chunk the file line every one of its lines sits on.
       let backing = { files: {}, chunks: {} }
@@ -184,7 +184,7 @@
             const pre = tokens[codeIndex]
             const at = cursors[codeIndex] || 0
             const rendered = !lines.length ? []
-              : pre ? lines.map((_, k) => renderTokens(pre[at + k] || [], w => extraSet.has(w)))
+              : pre ? lines.map((_, k) => renderTokens(pre[at + k] || [], w => extraSet.has(w), kinds))
               : highlight(lines.join('\n'), langs[Math.min(codeIndex, langs.length - 1)] || '', extra)
             cursors[codeIndex] = at + lines.length
             codeIndex++
@@ -228,7 +228,7 @@
         const { file, at } = this._backing.chunks[row.dataset.n]
         const { lines, tokens } = this._backing.files[file]
         const extraSet = new Set((this._extra || '').split(/\s+/).filter(Boolean))
-        const rendered = tokens ? tokens.map(t => renderTokens(t, w => extraSet.has(w))) : highlight(lines.join('\n'), this._lang, this._extra)
+        const rendered = tokens ? tokens.map(t => renderTokens(t, w => extraSet.has(w), this._backing.kinds || [])) : highlight(lines.join('\n'), this._lang, this._extra)
         const k = new Map(at.map((n, i) => [n, i + 1]))
         full = document.createElement('div')
         full.className = 'vx-file'
@@ -635,22 +635,33 @@
   customElements.define('vx-trace', VxTrace)
   customElements.define('vx-steps', VxSteps)
 
-  // ---- theme: follows the system until the reader picks light or dark ----
+  // ---- theme: follows the system until the reader picks one ----
+  // The menu is read from the page's own CSS: every :root[data-theme="…"] block that carries a --vx-theme-name.
+  // A stored choice this page has no block for (made on a newer page) is left stored and shown as Auto.
   {
-    const THEMES = ['auto', 'light', 'dark']
-    let theme = store.get('vx-theme')
-    if (!THEMES.includes(theme)) theme = root.dataset.theme || 'auto'
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.className = 'vx-theme'
-    const apply = () => {
-      if (theme === 'auto') delete root.dataset.theme; else root.dataset.theme = theme
-      button.textContent = `Theme: ${theme[0].toUpperCase()}${theme.slice(1)}`
+    const names = new Map([['auto', 'Auto']])
+    for (const sheet of document.styleSheets) {
+      let rules = []
+      try { rules = sheet.cssRules } catch { /* a stylesheet from another origin */ }
+      for (const rule of rules) {
+        const m = /^:root\[data-theme=["']?([\w-]+)["']?\]$/.exec(rule.selectorText || '')
+        const name = m && rule.style.getPropertyValue('--vx-theme-name').trim().replace(/^["']|["']$/g, '')
+        if (name) names.set(m[1], name)
+      }
     }
-    button.addEventListener('click', () => { theme = THEMES[(THEMES.indexOf(theme) + 1) % 3]; store.set('vx-theme', theme); apply() })
-    apply()
+    const stored = store.get('vx-theme')
+    const select = document.createElement('select')
+    select.className = 'vx-theme'
+    select.setAttribute('aria-label', 'Theme')
+    for (const [id, name] of names) select.add(new Option(id === 'auto' ? 'Theme: Auto' : name, id))
+    const apply = theme => {
+      if (theme === 'auto') delete root.dataset.theme; else root.dataset.theme = theme
+      select.value = theme
+    }
+    select.addEventListener('change', () => { store.set('vx-theme', select.value); apply(select.value) })
+    apply(names.has(stored) ? stored : names.has(root.dataset.theme) ? root.dataset.theme : 'auto')
     const host = document.querySelector('.vx-header') || document.querySelector('.vx-page')
-    if (host) host.prepend(button)
+    if (host) host.prepend(select)
   }
 
   // ---- symbol linking: point at a name to mark it everywhere - listings, notes, steps, traces ----

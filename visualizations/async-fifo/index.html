@@ -8,14 +8,46 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-/* Layout idea: one grid row per idea; the source on the left reads as one unbroken listing, its explanation sits beside it. Stripe colour = category. */
+/* Themes. A theme is one block of named colours and nothing else: the page colours, the seven category
+   colours, and one --tk-<kind> per syntax kind (scripts/kinds.mjs lists the kinds). Listings carry kinds, never
+   colours, so adding a theme means adding a block here; no listing is highlighted again.
+   A block :root[data-theme="<name>"] with a --vx-theme-name is offered in the theme menu under that name.
+   scripts/theme.mjs writes a block from a VS Code theme. Light and Dark are the kit's own page colours
+   with VS Code Light+ and Dark+ syntax colours; Auto follows the system between those two, which is why
+   Dark appears twice and both copies must stay the same. */
 :root{color-scheme:light;--bg:#f3f5f8;--surface:#ffffff;--code:#e9edf2;--ink:#1a2330;--muted:#5a6676;--line:#d5dbe3;--hover:#dfe6ee;--accent:#0a6c8f;
 --vx-teal:#0a6c8f;--vx-magenta:#8b2d76;--vx-amber:#8a5a00;--vx-green:#2d6e3e;--vx-blue:#2f55b5;--vx-red:#a8323a;--vx-violet:#6541a8;
---sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#11151b;--surface:#181d25;--code:#0d1116;--ink:#e2e7ee;--muted:#93a0b1;--line:#2a323d;--hover:#1c232d;--accent:#5cc4e6;
---vx-teal:#5cc4e6;--vx-magenta:#e391d1;--vx-amber:#e6b450;--vx-green:#7fcf8f;--vx-blue:#8eabf5;--vx-red:#f08a8f;--vx-violet:#b79cf0}}
-:root[data-theme="dark"]{color-scheme:dark;--bg:#11151b;--surface:#181d25;--code:#0d1116;--ink:#e2e7ee;--muted:#93a0b1;--line:#2a323d;--hover:#1c232d;--accent:#5cc4e6;
---vx-teal:#5cc4e6;--vx-magenta:#e391d1;--vx-amber:#e6b450;--vx-green:#7fcf8f;--vx-blue:#8eabf5;--vx-red:#f08a8f;--vx-violet:#b79cf0}
+--tk-comment:#008000;--tk-string:#a31515;--tk-regexp:#811f3f;--tk-escape:#ee0000;--tk-number:#098658;--tk-constant:#0000ff;--tk-constant-other:var(--ink);--tk-option:#0000ff;--tk-keyword:#0000ff;--tk-control:#af00db;--tk-operator:var(--ink);--tk-storage:#0000ff;--tk-storage-type:#0000ff;--tk-function:#795e26;--tk-support-function:#795e26;--tk-type:#267f99;--tk-support-type:#267f99;--tk-support-constant:var(--ink);--tk-variable:#001080;--tk-parameter:#001080;--tk-property:#001080;--tk-variable-constant:#0070c1;--tk-variable-language:#0000ff;--tk-tag:#800000;--tk-attribute:#e50000;--tk-preprocessor:#0000ff;--tk-inserted:#098658;--tk-deleted:#a31515;--tk-heading:#800000}
+:root[data-theme="light"]{--vx-theme-name:"Light"}
+@media (prefers-color-scheme:dark){:root:not([data-theme]){color-scheme:dark;--bg:#11151b;--surface:#181d25;--code:#0d1116;--ink:#e2e7ee;--muted:#93a0b1;--line:#2a323d;--hover:#1c232d;--accent:#5cc4e6;
+--vx-teal:#5cc4e6;--vx-magenta:#e391d1;--vx-amber:#e6b450;--vx-green:#7fcf8f;--vx-blue:#8eabf5;--vx-red:#f08a8f;--vx-violet:#b79cf0;
+--tk-comment:#6a9955;--tk-string:#ce9178;--tk-regexp:#d16969;--tk-escape:#d7ba7d;--tk-number:#b5cea8;--tk-constant:#569cd6;--tk-constant-other:var(--ink);--tk-option:#569cd6;--tk-keyword:#569cd6;--tk-control:#c586c0;--tk-operator:var(--ink);--tk-storage:#569cd6;--tk-storage-type:#569cd6;--tk-function:#dcdcaa;--tk-support-function:#dcdcaa;--tk-type:#4ec9b0;--tk-support-type:#4ec9b0;--tk-support-constant:var(--ink);--tk-variable:#9cdcfe;--tk-parameter:#9cdcfe;--tk-property:#9cdcfe;--tk-variable-constant:#4fc1ff;--tk-variable-language:#569cd6;--tk-tag:#569cd6;--tk-attribute:#9cdcfe;--tk-preprocessor:#569cd6;--tk-inserted:#b5cea8;--tk-deleted:#ce9178;--tk-heading:#569cd6}}
+:root[data-theme="dark"]{--vx-theme-name:"Dark";color-scheme:dark;--bg:#11151b;--surface:#181d25;--code:#0d1116;--ink:#e2e7ee;--muted:#93a0b1;--line:#2a323d;--hover:#1c232d;--accent:#5cc4e6;
+--vx-teal:#5cc4e6;--vx-magenta:#e391d1;--vx-amber:#e6b450;--vx-green:#7fcf8f;--vx-blue:#8eabf5;--vx-red:#f08a8f;--vx-violet:#b79cf0;
+--tk-comment:#6a9955;--tk-string:#ce9178;--tk-regexp:#d16969;--tk-escape:#d7ba7d;--tk-number:#b5cea8;--tk-constant:#569cd6;--tk-constant-other:var(--ink);--tk-option:#569cd6;--tk-keyword:#569cd6;--tk-control:#c586c0;--tk-operator:var(--ink);--tk-storage:#569cd6;--tk-storage-type:#569cd6;--tk-function:#dcdcaa;--tk-support-function:#dcdcaa;--tk-type:#4ec9b0;--tk-support-type:#4ec9b0;--tk-support-constant:var(--ink);--tk-variable:#9cdcfe;--tk-parameter:#9cdcfe;--tk-property:#9cdcfe;--tk-variable-constant:#4fc1ff;--tk-variable-language:#569cd6;--tk-tag:#569cd6;--tk-attribute:#9cdcfe;--tk-preprocessor:#569cd6;--tk-inserted:#b5cea8;--tk-deleted:#ce9178;--tk-heading:#569cd6}
+:root[data-theme="dark-plus"]{--vx-theme-name:"Dark+";color-scheme:dark;--bg:#252526;--surface:#2d2d30;--code:#1e1e1e;--ink:#d4d4d4;--muted:#9d9d9d;--line:#3e3e42;--hover:#37373d;--accent:#4fc1ff;
+--vx-teal:#4ec9b0;--vx-magenta:#c586c0;--vx-amber:#d7ba7d;--vx-green:#6a9955;--vx-blue:#569cd6;--vx-red:#f48771;--vx-violet:#b180d7;
+--tk-comment:#6a9955;--tk-string:#ce9178;--tk-regexp:#d16969;--tk-escape:#d7ba7d;--tk-number:#b5cea8;--tk-constant:#569cd6;--tk-constant-other:var(--ink);--tk-option:#569cd6;--tk-keyword:#569cd6;--tk-control:#c586c0;--tk-operator:var(--ink);--tk-storage:#569cd6;--tk-storage-type:#569cd6;--tk-function:#dcdcaa;--tk-support-function:#dcdcaa;--tk-type:#4ec9b0;--tk-support-type:#4ec9b0;--tk-support-constant:var(--ink);--tk-variable:#9cdcfe;--tk-parameter:#9cdcfe;--tk-property:#9cdcfe;--tk-variable-constant:#4fc1ff;--tk-variable-language:#569cd6;--tk-tag:#569cd6;--tk-attribute:#9cdcfe;--tk-preprocessor:#569cd6;--tk-inserted:#b5cea8;--tk-deleted:#ce9178;--tk-heading:#569cd6}
+:root[data-theme="monokai"]{--vx-theme-name:"Monokai";color-scheme:dark;--bg:#1e1f1c;--surface:#292a27;--code:#272822;--ink:#f8f8f2;--muted:#acaca7;--line:#41423e;--hover:#343531;--accent:#66d9ef;
+--vx-teal:#66d9ef;--vx-magenta:#f92672;--vx-amber:#fd971f;--vx-green:#a6e22e;--vx-blue:#7aa6ff;--vx-red:#ff6b5e;--vx-violet:#ae81ff;
+--tk-comment:#88846f;--tk-string:#e6db74;--tk-regexp:#e6db74;--tk-escape:#ae81ff;--tk-number:#ae81ff;--tk-constant:#ae81ff;--tk-constant-other:#ae81ff;--tk-option:#ae81ff;--tk-keyword:#f92672;--tk-control:#f92672;--tk-operator:#f92672;--tk-storage:#f92672;--tk-storage-type:#66d9ef;--tk-storage-type-fs:italic;--tk-function:#a6e22e;--tk-support-function:#66d9ef;--tk-type:#a6e22e;--tk-support-type:#66d9ef;--tk-support-type-fs:italic;--tk-support-constant:#66d9ef;--tk-variable:var(--ink);--tk-parameter:#fd971f;--tk-parameter-fs:italic;--tk-property:var(--ink);--tk-variable-constant:var(--ink);--tk-variable-language:#fd971f;--tk-tag:#f92672;--tk-attribute:#a6e22e;--tk-preprocessor:var(--ink);--tk-inserted:#a6e22e;--tk-deleted:#f92672;--tk-heading:#a6e22e}
+:root[data-theme="dracula"]{--vx-theme-name:"Dracula";color-scheme:dark;--bg:#21222c;--surface:#2c2d36;--code:#282a36;--ink:#f8f8f2;--muted:#a4a7bd;--line:#43444c;--hover:#373740;--accent:#bd93f9;
+--vx-teal:#8be9fd;--vx-magenta:#ff79c6;--vx-amber:#ffb86c;--vx-green:#50fa7b;--vx-blue:#7aa6ff;--vx-red:#ff5555;--vx-violet:#bd93f9;
+--tk-comment:#6272a4;--tk-string:#f1fa8c;--tk-regexp:#f1fa8c;--tk-escape:#ff79c6;--tk-number:#bd93f9;--tk-constant:#bd93f9;--tk-constant-other:#bd93f9;--tk-option:#bd93f9;--tk-keyword:#ff79c6;--tk-control:#ff79c6;--tk-operator:#ff79c6;--tk-storage:#ff79c6;--tk-storage-type:#ff79c6;--tk-function:#50fa7b;--tk-support-function:#8be9fd;--tk-type:#8be9fd;--tk-type-fs:italic;--tk-support-type:#8be9fd;--tk-support-type-fs:italic;--tk-support-constant:#bd93f9;--tk-variable:var(--ink);--tk-parameter:#ffb86c;--tk-parameter-fs:italic;--tk-property:var(--ink);--tk-variable-constant:#bd93f9;--tk-variable-language:#bd93f9;--tk-variable-language-fs:italic;--tk-tag:#ff79c6;--tk-attribute:#50fa7b;--tk-attribute-fs:italic;--tk-preprocessor:var(--ink);--tk-inserted:#50fa7b;--tk-deleted:#ff5555;--tk-heading:#bd93f9}
+:root[data-theme="one-dark"]{--vx-theme-name:"One Dark";color-scheme:dark;--bg:#21252b;--surface:#282c32;--code:#282c34;--ink:#abb2bf;--muted:#8b919c;--line:#373c43;--hover:#2f333a;--accent:#61afef;
+--vx-teal:#56b6c2;--vx-magenta:#e285c8;--vx-amber:#e5c07b;--vx-green:#98c379;--vx-blue:#61afef;--vx-red:#e06c75;--vx-violet:#c678dd;
+--tk-comment:#7f848e;--tk-comment-fs:italic;--tk-string:#98c379;--tk-regexp:#e06c75;--tk-escape:#56b6c2;--tk-number:#d19a66;--tk-constant:#d19a66;--tk-constant-other:#d19a66;--tk-option:#d19a66;--tk-keyword:#c678dd;--tk-control:#c678dd;--tk-operator:#56b6c2;--tk-storage:#c678dd;--tk-storage-type:#c678dd;--tk-function:#61afef;--tk-support-function:#56b6c2;--tk-type:#e5c07b;--tk-support-type:var(--ink);--tk-support-constant:var(--ink);--tk-variable:#e06c75;--tk-parameter:#e06c75;--tk-parameter-fs:italic;--tk-property:#e06c75;--tk-variable-constant:#e5c07b;--tk-variable-language:#e5c07b;--tk-tag:#e06c75;--tk-attribute:#d19a66;--tk-preprocessor:var(--ink);--tk-inserted:#98c379;--tk-deleted:#e06c75;--tk-heading:#e06c75}
+:root[data-theme="nord"]{--vx-theme-name:"Nord";color-scheme:dark;--bg:#282e38;--surface:#313741;--code:#2e3440;--ink:#d8dee9;--muted:#9aa0ab;--line:#444a54;--hover:#3a404a;--accent:#88c0d0;
+--vx-teal:#88c0d0;--vx-magenta:#d08fb8;--vx-amber:#ebcb8b;--vx-green:#a3be8c;--vx-blue:#81a1c1;--vx-red:#d57780;--vx-violet:#b48ead;
+--tk-comment:#616e88;--tk-string:#a3be8c;--tk-regexp:#ebcb8b;--tk-escape:#ebcb8b;--tk-number:#b48ead;--tk-constant:#81a1c1;--tk-constant-other:var(--ink);--tk-option:var(--ink);--tk-keyword:#81a1c1;--tk-control:#81a1c1;--tk-operator:#81a1c1;--tk-storage:#81a1c1;--tk-storage-type:#81a1c1;--tk-function:#88c0d0;--tk-support-function:#88c0d0;--tk-type:var(--ink);--tk-support-type:#8fbcbb;--tk-support-constant:#81a1c1;--tk-variable:var(--ink);--tk-parameter:var(--ink);--tk-property:var(--ink);--tk-variable-constant:var(--ink);--tk-variable-language:#81a1c1;--tk-tag:#81a1c1;--tk-attribute:#8fbcbb;--tk-preprocessor:#5e81ac;--tk-inserted:#a3be8c;--tk-deleted:#bf616a;--tk-heading:#88c0d0}
+:root[data-theme="solarized-dark"]{--vx-theme-name:"Solarized Dark";color-scheme:dark;--bg:#00212b;--surface:#072730;--code:#002b36;--ink:#93a1a1;--muted:#7b8f93;--line:#15333c;--hover:#0d2d36;--accent:#268bd2;
+--vx-teal:#2aa198;--vx-magenta:#d33682;--vx-amber:#b58900;--vx-green:#859900;--vx-blue:#268bd2;--vx-red:#dc322f;--vx-violet:#6c71c4;
+--tk-comment:#586e75;--tk-comment-fs:italic;--tk-string:#2aa198;--tk-regexp:#dc322f;--tk-escape:#cb4b16;--tk-number:#d33682;--tk-constant:#b58900;--tk-constant-other:#cb4b16;--tk-option:#cb4b16;--tk-keyword:#859900;--tk-control:#859900;--tk-operator:#859900;--tk-storage:#93a1a1;--tk-storage-type:#93a1a1;--tk-function:#268bd2;--tk-support-function:#268bd2;--tk-type:#cb4b16;--tk-support-type:#859900;--tk-support-constant:var(--ink);--tk-variable:#268bd2;--tk-parameter:var(--ink);--tk-property:#268bd2;--tk-variable-constant:#268bd2;--tk-variable-language:#268bd2;--tk-tag:#268bd2;--tk-attribute:#93a1a1;--tk-preprocessor:#b58900;--tk-inserted:#859900;--tk-deleted:#dc322f;--tk-heading:#268bd2}
+:root[data-theme="github-dark"]{--vx-theme-name:"GitHub Dark";color-scheme:dark;--bg:#1f2428;--surface:#292e32;--code:#24292e;--ink:#e1e4e8;--muted:#9da1a5;--line:#3e4347;--hover:#32373b;--accent:#79b8ff;
+--vx-teal:#56d4dd;--vx-magenta:#f692ce;--vx-amber:#ffab70;--vx-green:#85e89d;--vx-blue:#79b8ff;--vx-red:#f97583;--vx-violet:#b392f0;
+--tk-comment:#6a737d;--tk-string:#9ecbff;--tk-regexp:#dbedff;--tk-escape:#79b8ff;--tk-number:#79b8ff;--tk-constant:#79b8ff;--tk-constant-other:#79b8ff;--tk-option:#79b8ff;--tk-keyword:#f97583;--tk-control:#f97583;--tk-operator:#f97583;--tk-storage:#f97583;--tk-storage-type:#f97583;--tk-function:#b392f0;--tk-support-function:#79b8ff;--tk-type:#b392f0;--tk-support-type:#79b8ff;--tk-support-constant:#79b8ff;--tk-variable:var(--ink);--tk-parameter:#ffab70;--tk-property:var(--ink);--tk-variable-constant:#79b8ff;--tk-variable-language:#79b8ff;--tk-tag:#85e89d;--tk-attribute:#b392f0;--tk-preprocessor:var(--ink);--tk-inserted:#85e89d;--tk-deleted:#fdaeb7;--tk-heading:#79b8ff}
+/* Layout idea: one grid row per idea; the source on the left reads as one unbroken listing, its explanation sits beside it. Stripe colour = category. */
+:root{--sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace}
 
 *{box-sizing:border-box}
 html,body{margin:0}
@@ -28,7 +60,7 @@ a{color:inherit}
 /* Page chrome */
 .vx-page{max-width:1320px;margin:0 auto;padding:28px 20px 56px;display:flex;flex-direction:column;gap:22px}
 .vx-header{position:relative}
-.vx-theme{float:right;margin:2px 0 8px 16px;font:inherit;font-size:12.5px;height:26px;padding:0 9px;border-radius:7px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer}
+.vx-theme{float:right;margin:2px 0 8px 16px;font:inherit;font-size:12.5px;height:26px;padding:0 6px;border-radius:7px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer}
 .vx-theme:hover{border-color:var(--accent);color:var(--accent)}
 .vx-theme:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .vx-header h1{font-size:26px;font-weight:600;margin:0 0 6px;text-wrap:balance}
@@ -68,14 +100,37 @@ vx-code>script,vx-trace>script{display:none}
 .vx-codecell+.vx-codecell{border-left:1px solid var(--line)}
 .vx-l{display:block;position:relative;white-space:pre-wrap;overflow-wrap:anywhere;padding-left:3.4em;min-height:1.7em}
 .vx-l::before{content:attr(data-n);position:absolute;left:0;width:2.5em;text-align:right;color:var(--muted);opacity:.7;font-variant-numeric:tabular-nums}
-/* Tokens: each kind carries a light (--l) and a dark (--d) colour; light-dark() picks by the active color-scheme.
-   Build-time kinds (.t1, .t2, …) come from VS Code Light+ / Dark+ and are added per page by assemble.mjs;
-   the four below are the same themes' colours for the fallback highlighter. */
-.vx-l .t{color:light-dark(var(--l),var(--d))}
-.vx-l .k{--l:#0000ff;--d:#569cd6}
-.vx-l .c{--l:#008000;--d:#6a9955}
-.vx-l .s{--l:#a31515;--d:#ce9178}
-.vx-l .n{--l:#098658;--d:#b5cea8}
+/* Tokens: a span's class names what the code is (the kinds of scripts/kinds.mjs); the active theme in
+   themes.css gives each kind its colour, and may set --tk-<kind>-fs:italic. One rule per kind. */
+.tk-comment{color:var(--tk-comment);font-style:var(--tk-comment-fs,normal)}
+.tk-string{color:var(--tk-string);font-style:var(--tk-string-fs,normal)}
+.tk-regexp{color:var(--tk-regexp);font-style:var(--tk-regexp-fs,normal)}
+.tk-escape{color:var(--tk-escape);font-style:var(--tk-escape-fs,normal)}
+.tk-number{color:var(--tk-number);font-style:var(--tk-number-fs,normal)}
+.tk-constant{color:var(--tk-constant);font-style:var(--tk-constant-fs,normal)}
+.tk-constant-other{color:var(--tk-constant-other);font-style:var(--tk-constant-other-fs,normal)}
+.tk-option{color:var(--tk-option);font-style:var(--tk-option-fs,normal)}
+.tk-keyword{color:var(--tk-keyword);font-style:var(--tk-keyword-fs,normal)}
+.tk-control{color:var(--tk-control);font-style:var(--tk-control-fs,normal)}
+.tk-operator{color:var(--tk-operator);font-style:var(--tk-operator-fs,normal)}
+.tk-storage{color:var(--tk-storage);font-style:var(--tk-storage-fs,normal)}
+.tk-storage-type{color:var(--tk-storage-type);font-style:var(--tk-storage-type-fs,normal)}
+.tk-function{color:var(--tk-function);font-style:var(--tk-function-fs,normal)}
+.tk-support-function{color:var(--tk-support-function);font-style:var(--tk-support-function-fs,normal)}
+.tk-type{color:var(--tk-type);font-style:var(--tk-type-fs,normal)}
+.tk-support-type{color:var(--tk-support-type);font-style:var(--tk-support-type-fs,normal)}
+.tk-support-constant{color:var(--tk-support-constant);font-style:var(--tk-support-constant-fs,normal)}
+.tk-variable{color:var(--tk-variable);font-style:var(--tk-variable-fs,normal)}
+.tk-parameter{color:var(--tk-parameter);font-style:var(--tk-parameter-fs,normal)}
+.tk-property{color:var(--tk-property);font-style:var(--tk-property-fs,normal)}
+.tk-variable-constant{color:var(--tk-variable-constant);font-style:var(--tk-variable-constant-fs,normal)}
+.tk-variable-language{color:var(--tk-variable-language);font-style:var(--tk-variable-language-fs,normal)}
+.tk-tag{color:var(--tk-tag);font-style:var(--tk-tag-fs,normal)}
+.tk-attribute{color:var(--tk-attribute);font-style:var(--tk-attribute-fs,normal)}
+.tk-preprocessor{color:var(--tk-preprocessor);font-style:var(--tk-preprocessor-fs,normal)}
+.tk-inserted{color:var(--tk-inserted);font-style:var(--tk-inserted-fs,normal)}
+.tk-deleted{color:var(--tk-deleted);font-style:var(--tk-deleted-fs,normal)}
+.tk-heading{color:var(--tk-heading);font-style:var(--tk-heading-fs,normal)}
 /* Line focus inside an active chunk */
 /* A chunk backed by a file: a caption saying how it relates to the chunk above, and a button that opens
    the whole file in place, the chunk's own lines at full strength and the rest of the file dimmed. */
@@ -223,14 +278,6 @@ vx-trace tr.is-current td.is-changed{color:var(--accent)}
 .vx-wave-now{fill:var(--accent);opacity:.14}
 .vx-wave-hot{fill:var(--ink);opacity:.07}
 .vx-wave-pick{fill:none;stroke:var(--accent);stroke-width:1.5}
-/* VS Code Light+ / Dark+ token colours used on this page */
-.vx-l .t1{--l:#af00db;--d:#c586c0;}
-.vx-l .t2{--l:#267f99;--d:#4ec9b0;}
-.vx-l .t3{--l:#0000ff;--d:#569cd6;}
-.vx-l .t4{--l:#098658;--d:#b5cea8;}
-.vx-l .t5{--l:#008000;--d:#6a9955;}
-.vx-l .t6{--l:#001080;--d:#9cdcfe;}
-.vx-l .t7{--l:#a31515;--d:#ce9178;}
 </style>
 </head>
 <body>
@@ -431,7 +478,7 @@ endmodule
 §§
 End of the module.
 </script>
-<script type="application/json" data-vx-tokens>{"cols":[[["module",3," ",0,"async_fifo",4," ",0,"#(",1,"parameter",7," DW ",0,"=",1," ",0,"8",9,", AW ",0,"=",1," ",0,"4",9,")",1," (   ",0,"// AW >= 2",11],["    ",0,"input",5,"  ",0,"wire",7,"          ",0,"wclk",12,", ",0,"wrst_n",12,", ",0,"winc",12,",",0],["    ",0,"input",5,"  ",0,"wire",7," ",0,"[",1,"DW",0,"-",1,"1",9,":",1,"0",9,"]",1," ",0,"wdata",12,",",0],["    ",0,"output",5," ",0,"reg",7,"           ",0,"wfull",12,",",0],["    ",0,"input",5,"  ",0,"wire",7,"          ",0,"rclk",12,", ",0,"rrst_n",12,", ",0,"rinc",12,",",0],["    ",0,"output",5," ",0,"wire",7," ",0,"[",1,"DW",0,"-",1,"1",9,":",1,"0",9,"]",1," ",0,"rdata",12,",",0],["    ",0,"output",5," ",0,"reg",7,"           ",0,"rempty",12],[")",0,";",1],["    reg",7," ",0,"[",1,"DW",0,"-",1,"1",9,":",1,"0",9,"]",1," ",0,"mem",12," ",0,"[",1,"0",9,":",1,"(",0,"1",9,"\u003c\u003c",1,"AW)",0,"-",1,"1",9,"]",1,";",0],["    reg",7," ",0,"[",1,"AW",0,":",1,"0",9,"]",1," ",0,"wbin",12,", ",0,"wgray",12,", ",0,"rbin",12,", ",0,"rgray",12,";            ",0,"// one extra bit for full/empty",11],["    ",0,"(*",1," ",0,"ASYNC_REG",3," ",0,"=",1," ",0,"\"TRUE\"",15," ",0,"*)",1," reg",7," ",0,"[",1,"AW",0,":",1,"0",9,"]",1," ",0,"rgray_w1",12,", ",0,"rgray_w2",12,";  ",0,"// rptr in wclk domain",11],["    ",0,"(*",1," ",0,"ASYNC_REG",3," ",0,"=",1," ",0,"\"TRUE\"",15," ",0,"*)",1," reg",7," ",0,"[",1,"AW",0,":",1,"0",9,"]",1," ",0,"wgray_r1",12,", ",0,"wgray_r2",12,";  ",0,"// wptr in rclk domain",11],[],["    ",0,"// ---- write domain ----",11],["    wire",7," ",0,"[",1,"AW",0,":",1,"0",9,"]",1," ",0,"wbin_nx",12,"  ",0,"=",1," ",0,"wbin",12," ",0,"+",1," (",0,"winc",12," ",0,"&",1," ",0,"~",1,"wfull",12,");",0],["    wire",7," ",0,"[",1,"AW",0,":",1,"0",9,"]",1," ",0,"wgray_nx",12," ",0,"=",1," (",0,"wbin_nx",12," ",0,">>",1," ",0,"1",9,") ",0,"^",1," ",0,"wbin_nx",12,";",0],[],["    ",0,"always",3," ",0,"@",1,"(",0,"posedge",7," ",0,"wclk",12,") ",0,"if",3," (",0,"winc",12," ",0,"&&",1," ",0,"!",1,"wfull",12,") ",0,"mem",12,"[",1,"wbin",12,"[AW",0,"-",1,"1",9,":",1,"0",9,"]",1,"] ",0,"\u003c=",1," ",0,"wdata",12,";",0],[],["    ",0,"always",3," ",0,"@",1,"(",0,"posedge",7," ",0,"wclk",12," ",0,"or",1," ",0,"negedge",7," ",0,"wrst_n",12,")",0],["        ",0,"if",3," (",0,"!",1,"wrst_n",12,") ",0,"begin",3],["            ",0,"wbin",12," ",0,"\u003c=",1," ",0,"0",9,"; ",0,"wgray",12," ",0,"\u003c=",1," ",0,"0",9,"; ",0,"wfull",12," ",0,"\u003c=",1," ",0,"1'b0",9,"; ",0,"rgray_w1",12," ",0,"\u003c=",1," ",0,"0",9,"; ",0,"rgray_w2",12," ",0,"\u003c=",1," ",0,"0",9,";",0],["        ",0,"end",3," ",0,"else",3," ",0,"begin",3],["            ",0,"{",1,"rgray_w2",12,", ",0,"rgray_w1",12,"}",1," ",0,"\u003c=",1," ",0,"{",1,"rgray_w1",12,", ",0,"rgray",12,"}",1,";",0],["            ",0,"wbin",12,"  ",0,"\u003c=",1," ",0,"wbin_nx",12,";",0],["            ",0,"wgray",12," ",0,"\u003c=",1," ",0,"wgray_nx",12,";",0],["            ",0,"// full: pointers equal except the top two Gray bits inverted",11],["            ",0,"wfull",12," ",0,"\u003c=",1," (",0,"wgray_nx",12," ",0,"==",1," ",0,"{~",1,"rgray_w2",12,"[",1,"AW",0,":",1,"AW",0,"-",1,"1",9,"]",1,", ",0,"rgray_w2",12,"[",1,"AW",0,"-",1,"2",9,":",1,"0",9,"]}",1,");",0],["        ",0,"end",3],[],["    ",0,"// ---- read domain ----",11],["    wire",7," ",0,"[",1,"AW",0,":",1,"0",9,"]",1," ",0,"rbin_nx",12,"  ",0,"=",1," ",0,"rbin",12," ",0,"+",1," (",0,"rinc",12," ",0,"&",1," ",0,"~",1,"rempty",12,");",0],["    wire",7," ",0,"[",1,"AW",0,":",1,"0",9,"]",1," ",0,"rgray_nx",12," ",0,"=",1," (",0,"rbin_nx",12," ",0,">>",1," ",0,"1",9,") ",0,"^",1," ",0,"rbin_nx",12,";",0],[],["    ",0,"assign",3," ",0,"rdata",12," ",0,"=",1," ",0,"mem",12,"[",1,"rbin",12,"[AW",0,"-",1,"1",9,":",1,"0",9,"]",1,"];",0],[],["    ",0,"always",3," ",0,"@",1,"(",0,"posedge",7," ",0,"rclk",12," ",0,"or",1," ",0,"negedge",7," ",0,"rrst_n",12,")",0],["        ",0,"if",3," (",0,"!",1,"rrst_n",12,") ",0,"begin",3],["            ",0,"rbin",12," ",0,"\u003c=",1," ",0,"0",9,"; ",0,"rgray",12," ",0,"\u003c=",1," ",0,"0",9,"; ",0,"rempty",12," ",0,"\u003c=",1," ",0,"1'b1",9,"; ",0,"wgray_r1",12," ",0,"\u003c=",1," ",0,"0",9,"; ",0,"wgray_r2",12," ",0,"\u003c=",1," ",0,"0",9,";",0],["        ",0,"end",3," ",0,"else",3," ",0,"begin",3],["            ",0,"{",1,"wgray_r2",12,", ",0,"wgray_r1",12,"}",1," ",0,"\u003c=",1," ",0,"{",1,"wgray_r1",12,", ",0,"wgray",12,"}",1,";",0],["            ",0,"rbin",12,"   ",0,"\u003c=",1," ",0,"rbin_nx",12,";",0],["            ",0,"rgray",12,"  ",0,"\u003c=",1," ",0,"rgray_nx",12,";",0],["            ",0,"rempty",12," ",0,"\u003c=",1," (",0,"rgray_nx",12," ",0,"==",1," ",0,"wgray_r2",12,");",0],["        ",0,"end",3],["endmodule",3]]]}</script>
+<script type="application/json" data-vx-tokens>{"kinds":["control","type","operator","storage-type","constant-other","number","comment","support-type","variable","string","keyword"],"cols":[[["module",3," ",0,"async_fifo",4," ",0,"#",7,"(",1,"parameter",9," ",0,"DW",10," ",0,"=",7," ",0,"8",13,", ",0,"AW",10," ",0,"=",7," ",0,"4",13,")",1," (   ",0,"// AW >= 2",15],["    ",0,"input",17,"  ",0,"wire",9,"          ",0,"wclk",18,", ",0,"wrst_n",18,", ",0,"winc",18,",",0],["    ",0,"input",17,"  ",0,"wire",9," ",0,"[",1,"DW",10,"-",7,"1",13,":",7,"0",13,"]",1," ",0,"wdata",18,",",0],["    ",0,"output",17," ",0,"reg",9,"           ",0,"wfull",18,",",0],["    ",0,"input",17,"  ",0,"wire",9,"          ",0,"rclk",18,", ",0,"rrst_n",18,", ",0,"rinc",18,",",0],["    ",0,"output",17," ",0,"wire",9," ",0,"[",1,"DW",10,"-",7,"1",13,":",7,"0",13,"]",1," ",0,"rdata",18,",",0],["    ",0,"output",17," ",0,"reg",9,"           ",0,"rempty",18],[")",0,";",1],["    reg",9," ",0,"[",1,"DW",10,"-",7,"1",13,":",7,"0",13,"]",1," ",0,"mem",18," ",0,"[",1,"0",13,":",7,"(",0,"1",13,"\u003c\u003c",7,"AW",10,")",0,"-",7,"1",13,"]",1,";",0],["    reg",9," ",0,"[",1,"AW",10,":",7,"0",13,"]",1," ",0,"wbin",18,", ",0,"wgray",18,", ",0,"rbin",18,", ",0,"rgray",18,";            ",0,"// one extra bit for full/empty",15],["    ",0,"(*",1," ",0,"ASYNC_REG",3," ",0,"=",7," ",0,"\"TRUE\"",21," ",0,"*)",1," reg",9," ",0,"[",1,"AW",10,":",7,"0",13,"]",1," ",0,"rgray_w1",18,", ",0,"rgray_w2",18,";  ",0,"// rptr in wclk domain",15],["    ",0,"(*",1," ",0,"ASYNC_REG",3," ",0,"=",7," ",0,"\"TRUE\"",21," ",0,"*)",1," reg",9," ",0,"[",1,"AW",10,":",7,"0",13,"]",1," ",0,"wgray_r1",18,", ",0,"wgray_r2",18,";  ",0,"// wptr in rclk domain",15],[],["    ",0,"// ---- write domain ----",15],["    wire",9," ",0,"[",1,"AW",10,":",7,"0",13,"]",1," ",0,"wbin_nx",18,"  ",0,"=",7," ",0,"wbin",18," ",0,"+",7," (",0,"winc",18," ",0,"&",7," ",0,"~",7,"wfull",18,");",0],["    wire",9," ",0,"[",1,"AW",10,":",7,"0",13,"]",1," ",0,"wgray_nx",18," ",0,"=",7," (",0,"wbin_nx",18," ",0,">>",7," ",0,"1",13,") ",0,"^",7," ",0,"wbin_nx",18,";",0],[],["    ",0,"always",3," ",0,"@",7,"(",0,"posedge",23," ",0,"wclk",18,") ",0,"if",3," (",0,"winc",18," ",0,"&&",7," ",0,"!",7,"wfull",18,") ",0,"mem",18,"[",1,"wbin",18,"[",0,"AW",10,"-",7,"1",13,":",7,"0",13,"]",1,"] ",0,"\u003c=",7," ",0,"wdata",18,";",0],[],["    ",0,"always",3," ",0,"@",7,"(",0,"posedge",23," ",0,"wclk",18," ",0,"or",7," ",0,"negedge",23," ",0,"wrst_n",18,")",0],["        ",0,"if",3," (",0,"!",7,"wrst_n",18,") ",0,"begin",3],["            ",0,"wbin",18," ",0,"\u003c=",7," ",0,"0",13,"; ",0,"wgray",18," ",0,"\u003c=",7," ",0,"0",13,"; ",0,"wfull",18," ",0,"\u003c=",7," ",0,"1'b0",13,"; ",0,"rgray_w1",18," ",0,"\u003c=",7," ",0,"0",13,"; ",0,"rgray_w2",18," ",0,"\u003c=",7," ",0,"0",13,";",0],["        ",0,"end",3," ",0,"else",3," ",0,"begin",3],["            ",0,"{",7,"rgray_w2",18,", ",0,"rgray_w1",18,"}",7," ",0,"\u003c=",7," ",0,"{",7,"rgray_w1",18,", ",0,"rgray",18,"}",7,";",0],["            ",0,"wbin",18,"  ",0,"\u003c=",7," ",0,"wbin_nx",18,";",0],["            ",0,"wgray",18," ",0,"\u003c=",7," ",0,"wgray_nx",18,";",0],["            ",0,"// full: pointers equal except the top two Gray bits inverted",15],["            ",0,"wfull",18," ",0,"\u003c=",7," (",0,"wgray_nx",18," ",0,"==",7," ",0,"{~",7,"rgray_w2",18,"[",1,"AW",10,":",7,"AW",10,"-",7,"1",13,"]",1,", ",0,"rgray_w2",18,"[",1,"AW",10,"-",7,"2",13,":",7,"0",13,"]",1,"}",7,");",0],["        ",0,"end",3],[],["    ",0,"// ---- read domain ----",15],["    wire",9," ",0,"[",1,"AW",10,":",7,"0",13,"]",1," ",0,"rbin_nx",18,"  ",0,"=",7," ",0,"rbin",18," ",0,"+",7," (",0,"rinc",18," ",0,"&",7," ",0,"~",7,"rempty",18,");",0],["    wire",9," ",0,"[",1,"AW",10,":",7,"0",13,"]",1," ",0,"rgray_nx",18," ",0,"=",7," (",0,"rbin_nx",18," ",0,">>",7," ",0,"1",13,") ",0,"^",7," ",0,"rbin_nx",18,";",0],[],["    ",0,"assign",3," ",0,"rdata",18," ",0,"=",7," ",0,"mem",18,"[",1,"rbin",18,"[",0,"AW",10,"-",7,"1",13,":",7,"0",13,"]",1,"];",0],[],["    ",0,"always",3," ",0,"@",7,"(",0,"posedge",23," ",0,"rclk",18," ",0,"or",7," ",0,"negedge",23," ",0,"rrst_n",18,")",0],["        ",0,"if",3," (",0,"!",7,"rrst_n",18,") ",0,"begin",3],["            ",0,"rbin",18," ",0,"\u003c=",7," ",0,"0",13,"; ",0,"rgray",18," ",0,"\u003c=",7," ",0,"0",13,"; ",0,"rempty",18," ",0,"\u003c=",7," ",0,"1'b1",13,"; ",0,"wgray_r1",18," ",0,"\u003c=",7," ",0,"0",13,"; ",0,"wgray_r2",18," ",0,"\u003c=",7," ",0,"0",13,";",0],["        ",0,"end",3," ",0,"else",3," ",0,"begin",3],["            ",0,"{",7,"wgray_r2",18,", ",0,"wgray_r1",18,"}",7," ",0,"\u003c=",7," ",0,"{",7,"wgray_r1",18,", ",0,"wgray",18,"}",7,";",0],["            ",0,"rbin",18,"   ",0,"\u003c=",7," ",0,"rbin_nx",18,";",0],["            ",0,"rgray",18,"  ",0,"\u003c=",7," ",0,"rgray_nx",18,";",0],["            ",0,"rempty",18," ",0,"\u003c=",7," (",0,"rgray_nx",18," ",0,"==",7," ",0,"wgray_r2",18,");",0],["        ",0,"end",3],["endmodule",3]]]}</script>
 </vx-code>
 
 <section class="vx-cards">
@@ -510,24 +557,24 @@ End of the module.
   }, { passive: true, capture: true })
 
   // ---- code rendering ----
-  // A token is a span with class "t <kind>"; the kind sets a light and a dark colour (see kit.css).
+  // A token is a span with class "tk-<kind>": the kind names what the code is, the theme colours it (see themes.css).
   // Identifiers outside keywords, comments and strings become .vx-id spans, which symbol linking uses.
-  const wrap = (text, cls) => cls ? `<span class="t ${cls}">${esc(text)}</span>` : esc(text)
-  const ident = (word, cls) => `<span class="${cls ? `t ${cls} ` : ''}vx-id" data-s="${esc(word)}">${esc(word)}</span>`
+  const wrap = (text, cls) => cls ? `<span class="tk-${cls}">${esc(text)}</span>` : esc(text)
+  const ident = (word, cls) => `<span class="${cls ? `tk-${cls} ` : ''}vx-id" data-s="${esc(word)}">${esc(word)}</span>`
   const linked = (text, cls, isKw) => {
     let html = '', last = 0
     for (const m of text.matchAll(IDENT)) {
-      html += wrap(text.slice(last, m.index), cls) + (isKw(m[0]) ? wrap(m[0], 'k') : ident(m[0], cls))
+      html += wrap(text.slice(last, m.index), cls) + (isKw(m[0]) ? wrap(m[0], 'keyword') : ident(m[0], cls))
       last = m.index + m[0].length
     }
     return html + wrap(text.slice(last), cls)
   }
   // Tokens made at build time by assemble.mjs: a flat [text, n, text, n, …] per line,
-  // where n = 2 * palette class + (1 if the text must not be symbol-linked).
-  const renderTokens = (line, isKw) => {
+  // where n = 2 * (1 + index into the block's list of kinds, 0 for plain text) + (1 if the text must not be symbol-linked).
+  const renderTokens = (line, isKw, kinds) => {
     let html = ''
     for (let i = 0; i < line.length; i += 2) {
-      const cls = line[i + 1] >> 1 ? 't' + (line[i + 1] >> 1) : ''
+      const cls = kinds[(line[i + 1] >> 1) - 1] || ''
       html += line[i + 1] & 1 ? wrap(line[i], cls) : linked(line[i], cls, isKw)
     }
     return html
@@ -579,7 +626,7 @@ End of the module.
     let last = 0
     for (const m of text.matchAll(re)) {
       put(text.slice(last, m.index))
-      put(m[0], m[1] ? 'c' : m[2] ? 's' : m[3] ? 'n' : isKw(m[4]) ? 'k' : 'id')
+      put(m[0], m[1] ? 'comment' : m[2] ? 'string' : m[3] ? 'number' : isKw(m[4]) ? 'keyword' : 'id')
       last = m.index + m[0].length
     }
     put(text.slice(last))
@@ -602,9 +649,9 @@ End of the module.
       const extra = this.getAttribute('keywords')
       const { legend, chunks } = parseListing(source(this))
       // Build-time tokens, one list of lines per code column (null where the language had no grammar).
-      let tokens = []
+      let tokens = [], kinds = []
       const holder = this.querySelector(':scope > script[data-vx-tokens]')
-      if (holder) try { tokens = JSON.parse(holder.textContent).cols || [] } catch { /* fall back */ }
+      if (holder) try { ({ cols: tokens = [], kinds = [] } = JSON.parse(holder.textContent)) } catch { tokens = [] }
       // Backing files, checked and embedded by assemble.mjs: the full text of each file a chunk names
       // with @path, and for each such chunk the file line every one of its lines sits on.
       let backing = { files: {}, chunks: {} }
@@ -632,7 +679,7 @@ End of the module.
             const pre = tokens[codeIndex]
             const at = cursors[codeIndex] || 0
             const rendered = !lines.length ? []
-              : pre ? lines.map((_, k) => renderTokens(pre[at + k] || [], w => extraSet.has(w)))
+              : pre ? lines.map((_, k) => renderTokens(pre[at + k] || [], w => extraSet.has(w), kinds))
               : highlight(lines.join('\n'), langs[Math.min(codeIndex, langs.length - 1)] || '', extra)
             cursors[codeIndex] = at + lines.length
             codeIndex++
@@ -676,7 +723,7 @@ End of the module.
         const { file, at } = this._backing.chunks[row.dataset.n]
         const { lines, tokens } = this._backing.files[file]
         const extraSet = new Set((this._extra || '').split(/\s+/).filter(Boolean))
-        const rendered = tokens ? tokens.map(t => renderTokens(t, w => extraSet.has(w))) : highlight(lines.join('\n'), this._lang, this._extra)
+        const rendered = tokens ? tokens.map(t => renderTokens(t, w => extraSet.has(w), this._backing.kinds || [])) : highlight(lines.join('\n'), this._lang, this._extra)
         const k = new Map(at.map((n, i) => [n, i + 1]))
         full = document.createElement('div')
         full.className = 'vx-file'
@@ -1083,22 +1130,33 @@ End of the module.
   customElements.define('vx-trace', VxTrace)
   customElements.define('vx-steps', VxSteps)
 
-  // ---- theme: follows the system until the reader picks light or dark ----
+  // ---- theme: follows the system until the reader picks one ----
+  // The menu is read from the page's own CSS: every :root[data-theme="…"] block that carries a --vx-theme-name.
+  // A stored choice this page has no block for (made on a newer page) is left stored and shown as Auto.
   {
-    const THEMES = ['auto', 'light', 'dark']
-    let theme = store.get('vx-theme')
-    if (!THEMES.includes(theme)) theme = root.dataset.theme || 'auto'
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.className = 'vx-theme'
-    const apply = () => {
-      if (theme === 'auto') delete root.dataset.theme; else root.dataset.theme = theme
-      button.textContent = `Theme: ${theme[0].toUpperCase()}${theme.slice(1)}`
+    const names = new Map([['auto', 'Auto']])
+    for (const sheet of document.styleSheets) {
+      let rules = []
+      try { rules = sheet.cssRules } catch { /* a stylesheet from another origin */ }
+      for (const rule of rules) {
+        const m = /^:root\[data-theme=["']?([\w-]+)["']?\]$/.exec(rule.selectorText || '')
+        const name = m && rule.style.getPropertyValue('--vx-theme-name').trim().replace(/^["']|["']$/g, '')
+        if (name) names.set(m[1], name)
+      }
     }
-    button.addEventListener('click', () => { theme = THEMES[(THEMES.indexOf(theme) + 1) % 3]; store.set('vx-theme', theme); apply() })
-    apply()
+    const stored = store.get('vx-theme')
+    const select = document.createElement('select')
+    select.className = 'vx-theme'
+    select.setAttribute('aria-label', 'Theme')
+    for (const [id, name] of names) select.add(new Option(id === 'auto' ? 'Theme: Auto' : name, id))
+    const apply = theme => {
+      if (theme === 'auto') delete root.dataset.theme; else root.dataset.theme = theme
+      select.value = theme
+    }
+    select.addEventListener('change', () => { store.set('vx-theme', select.value); apply(select.value) })
+    apply(names.has(stored) ? stored : names.has(root.dataset.theme) ? root.dataset.theme : 'auto')
     const host = document.querySelector('.vx-header') || document.querySelector('.vx-page')
-    if (host) host.prepend(button)
+    if (host) host.prepend(select)
   }
 
   // ---- symbol linking: point at a name to mark it everywhere - listings, notes, steps, traces ----

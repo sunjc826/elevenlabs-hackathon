@@ -1,11 +1,5 @@
 /* Layout idea: one grid row per idea; the source on the left reads as one unbroken listing, its explanation sits beside it. Stripe colour = category. */
-:root{color-scheme:light;--bg:#f3f5f8;--surface:#ffffff;--code:#e9edf2;--ink:#1a2330;--muted:#5a6676;--line:#d5dbe3;--hover:#dfe6ee;--accent:#0a6c8f;
---vx-teal:#0a6c8f;--vx-magenta:#8b2d76;--vx-amber:#8a5a00;--vx-green:#2d6e3e;--vx-blue:#2f55b5;--vx-red:#a8323a;--vx-violet:#6541a8;
---sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#11151b;--surface:#181d25;--code:#0d1116;--ink:#e2e7ee;--muted:#93a0b1;--line:#2a323d;--hover:#1c232d;--accent:#5cc4e6;
---vx-teal:#5cc4e6;--vx-magenta:#e391d1;--vx-amber:#e6b450;--vx-green:#7fcf8f;--vx-blue:#8eabf5;--vx-red:#f08a8f;--vx-violet:#b79cf0}}
-:root[data-theme="dark"]{color-scheme:dark;--bg:#11151b;--surface:#181d25;--code:#0d1116;--ink:#e2e7ee;--muted:#93a0b1;--line:#2a323d;--hover:#1c232d;--accent:#5cc4e6;
---vx-teal:#5cc4e6;--vx-magenta:#e391d1;--vx-amber:#e6b450;--vx-green:#7fcf8f;--vx-blue:#8eabf5;--vx-red:#f08a8f;--vx-violet:#b79cf0}
+:root{--sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace}
 
 *{box-sizing:border-box}
 html,body{margin:0}
@@ -18,7 +12,7 @@ a{color:inherit}
 /* Page chrome */
 .vx-page{max-width:1320px;margin:0 auto;padding:28px 20px 56px;display:flex;flex-direction:column;gap:22px}
 .vx-header{position:relative}
-.vx-theme{float:right;margin:2px 0 8px 16px;font:inherit;font-size:12.5px;height:26px;padding:0 9px;border-radius:7px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer}
+.vx-theme{float:right;margin:2px 0 8px 16px;font:inherit;font-size:12.5px;height:26px;padding:0 6px;border-radius:7px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer}
 .vx-theme:hover{border-color:var(--accent);color:var(--accent)}
 .vx-theme:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .vx-header h1{font-size:26px;font-weight:600;margin:0 0 6px;text-wrap:balance}
@@ -58,14 +52,37 @@ vx-code>script,vx-trace>script{display:none}
 .vx-codecell+.vx-codecell{border-left:1px solid var(--line)}
 .vx-l{display:block;position:relative;white-space:pre-wrap;overflow-wrap:anywhere;padding-left:3.4em;min-height:1.7em}
 .vx-l::before{content:attr(data-n);position:absolute;left:0;width:2.5em;text-align:right;color:var(--muted);opacity:.7;font-variant-numeric:tabular-nums}
-/* Tokens: each kind carries a light (--l) and a dark (--d) colour; light-dark() picks by the active color-scheme.
-   Build-time kinds (.t1, .t2, …) come from VS Code Light+ / Dark+ and are added per page by assemble.mjs;
-   the four below are the same themes' colours for the fallback highlighter. */
-.vx-l .t{color:light-dark(var(--l),var(--d))}
-.vx-l .k{--l:#0000ff;--d:#569cd6}
-.vx-l .c{--l:#008000;--d:#6a9955}
-.vx-l .s{--l:#a31515;--d:#ce9178}
-.vx-l .n{--l:#098658;--d:#b5cea8}
+/* Tokens: a span's class names what the code is (the kinds of scripts/kinds.mjs); the active theme in
+   themes.css gives each kind its colour, and may set --tk-<kind>-fs:italic. One rule per kind. */
+.tk-comment{color:var(--tk-comment);font-style:var(--tk-comment-fs,normal)}
+.tk-string{color:var(--tk-string);font-style:var(--tk-string-fs,normal)}
+.tk-regexp{color:var(--tk-regexp);font-style:var(--tk-regexp-fs,normal)}
+.tk-escape{color:var(--tk-escape);font-style:var(--tk-escape-fs,normal)}
+.tk-number{color:var(--tk-number);font-style:var(--tk-number-fs,normal)}
+.tk-constant{color:var(--tk-constant);font-style:var(--tk-constant-fs,normal)}
+.tk-constant-other{color:var(--tk-constant-other);font-style:var(--tk-constant-other-fs,normal)}
+.tk-option{color:var(--tk-option);font-style:var(--tk-option-fs,normal)}
+.tk-keyword{color:var(--tk-keyword);font-style:var(--tk-keyword-fs,normal)}
+.tk-control{color:var(--tk-control);font-style:var(--tk-control-fs,normal)}
+.tk-operator{color:var(--tk-operator);font-style:var(--tk-operator-fs,normal)}
+.tk-storage{color:var(--tk-storage);font-style:var(--tk-storage-fs,normal)}
+.tk-storage-type{color:var(--tk-storage-type);font-style:var(--tk-storage-type-fs,normal)}
+.tk-function{color:var(--tk-function);font-style:var(--tk-function-fs,normal)}
+.tk-support-function{color:var(--tk-support-function);font-style:var(--tk-support-function-fs,normal)}
+.tk-type{color:var(--tk-type);font-style:var(--tk-type-fs,normal)}
+.tk-support-type{color:var(--tk-support-type);font-style:var(--tk-support-type-fs,normal)}
+.tk-support-constant{color:var(--tk-support-constant);font-style:var(--tk-support-constant-fs,normal)}
+.tk-variable{color:var(--tk-variable);font-style:var(--tk-variable-fs,normal)}
+.tk-parameter{color:var(--tk-parameter);font-style:var(--tk-parameter-fs,normal)}
+.tk-property{color:var(--tk-property);font-style:var(--tk-property-fs,normal)}
+.tk-variable-constant{color:var(--tk-variable-constant);font-style:var(--tk-variable-constant-fs,normal)}
+.tk-variable-language{color:var(--tk-variable-language);font-style:var(--tk-variable-language-fs,normal)}
+.tk-tag{color:var(--tk-tag);font-style:var(--tk-tag-fs,normal)}
+.tk-attribute{color:var(--tk-attribute);font-style:var(--tk-attribute-fs,normal)}
+.tk-preprocessor{color:var(--tk-preprocessor);font-style:var(--tk-preprocessor-fs,normal)}
+.tk-inserted{color:var(--tk-inserted);font-style:var(--tk-inserted-fs,normal)}
+.tk-deleted{color:var(--tk-deleted);font-style:var(--tk-deleted-fs,normal)}
+.tk-heading{color:var(--tk-heading);font-style:var(--tk-heading-fs,normal)}
 /* Line focus inside an active chunk */
 /* A chunk backed by a file: a caption saying how it relates to the chunk above, and a button that opens
    the whole file in place, the chunk's own lines at full strength and the rest of the file dimmed. */

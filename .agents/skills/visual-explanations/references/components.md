@@ -23,7 +23,9 @@ All components are custom elements defined by `kit/kit.js`. Each reads its conte
 </html>
 ```
 
-The kit adds a theme button (Auto, Light, Dark) to `.vx-header`. The published index page (`pages/build.mjs`) has the same button and shares the stored choice.
+The kit adds a theme menu to `.vx-header`: Auto, Light, Dark, then Dark+, Monokai, Dracula, One Dark, Nord, Solarized Dark and GitHub Dark. The published index page (`pages/build.mjs`) has the same menu and shares the stored choice.
+
+A theme is one block of named colours in `kit/themes.css`: the page colours, the seven category colours and one `--tk-<kind>` per syntax kind. Nothing else knows a theme exists; the menu lists the blocks it finds in the page's CSS. To add one, run `node scripts/theme.mjs <shiki-theme-id> [name] [label]`, paste the block into `themes.css`, check the page colours by eye and fill in the `--vx-` category colours, then `assemble.mjs --all` to carry the new stylesheet into the saved pages. That step only swaps the inlined CSS: listings hold kinds, not colours, so their tokens are the same before and after.
 
 Plain building blocks: `.vx-prose` (running text at reading width), `.vx-cards` (a grid; an optional `<h2>` then one `<div><h3>…</h3><p>…</p></div>` per card).
 
@@ -85,7 +87,7 @@ A chunk can be an excerpt of a real file kept beside the page. Name the file in 
 
 ### Highlighting
 
-`assemble.mjs` highlights listings at build time with Shiki: VS Code's own TextMate grammars and its Light+ and Dark+ themes. The page receives finished tokens (a JSON block per listing plus one CSS rule per colour pair), so it stays dependency-free, and switching theme re-colours without re-highlighting. `lang` takes the kit names `verilog vhdl c cpp java go rust js ts python bash sql` (`verilog` uses the SystemVerilog grammar) or any other language id Shiki bundles.
+`assemble.mjs` tokenizes listings at build time with Shiki, using VS Code's own TextMate grammars. Each token is given a named kind (`keyword`, `control`, `string`, `function`, `option` and so on; `scripts/kinds.mjs` maps TextMate scopes to the kinds), and the page receives a JSON block of kinds per listing, so it stays dependency-free and holds no theme's colours. The mapping is exact for Light+, Dark+ and Monokai on the saved pages; a theme with rules finer than the kinds (One Dark's operators, say) can differ from VS Code on a few tokens. `lang` takes the kit names `verilog vhdl c cpp java go rust js ts python bash sql` (`verilog` uses the SystemVerilog grammar) or any other language id Shiki bundles.
 
 If `shiki` is not installed, or a page is pasted together by hand, the kit falls back to a small highlighter for the twelve kit names: comments, strings, numbers and keywords, in the same colours.
 

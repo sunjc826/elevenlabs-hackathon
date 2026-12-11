@@ -50,19 +50,20 @@ export function readVisualizations(dir) {
     .map(v => ({ ...v, date: v.date || firstCommitDate(path.join(dir, v.slug)) }));
 }
 
-// Same palette, storage key and Auto/Light/Dark cycle as the learning pages' kit, so a choice made
-// on either carries to the other (they share an origin, hence localStorage).
-const dark = 'color-scheme:dark;--bg:#11151b;--surface:#181d25;--code:#0d1116;--ink:#e2e7ee;--muted:#93a0b1;--line:#2a323d;--accent:#5cc4e6;--deck:#e391d1';
+// The learning pages' own themes and storage key, so a choice made on either carries to the other
+// (they share an origin, hence localStorage). The menu lists whatever themes.css defines.
+const themesFile = path.join(repo, '.agents/skills/visual-explanations/kit/themes.css');
+const themes = fs.readFileSync(themesFile, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').trim();
+const themeNames = [...themes.matchAll(/^:root\[data-theme="([\w-]+)"\]\{--vx-theme-name:"([^"]+)"/gm)].map(m => [m[1], m[2]]);
+if (themeNames.length < 2) throw new Error(`no themes found in ${themesFile}`);
 // Runs in <head>, before first paint: restore the stored theme and view so neither flashes.
 const early = `<script>(function(){var r=document.documentElement,g=function(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){}};
-var t=g('vx-theme');if(t==='light'||t==='dark')r.dataset.theme=t;
+var t=g('vx-theme');if(${JSON.stringify(themeNames.map(t => t[0]))}.indexOf(t)>-1)r.dataset.theme=t;
 var v=g('index-view');r.dataset.view=v==='timeline'||v==='list'?v:'cards'})()</script>`;
 const late = `<script>(function(){
 var r=document.documentElement,put=function(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},get=function(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){}};
-var T=['auto','light','dark'],b=document.getElementById('theme'),t=r.dataset.theme||'auto';
-function showTheme(){b.textContent='Theme: '+t[0].toUpperCase()+t.slice(1)}
-b.addEventListener('click',function(){t=T[(T.indexOf(t)+1)%3];if(t==='auto')delete r.dataset.theme;else r.dataset.theme=t;put('vx-theme',t);showTheme()});
-showTheme();
+var b=document.getElementById('theme');b.value=r.dataset.theme||'auto';
+b.addEventListener('change',function(){var t=b.value;if(t==='auto')delete r.dataset.theme;else r.dataset.theme=t;put('vx-theme',t)});
 // View switch: all three views are in the page; the root's data-view picks the one CSS shows.
 var views=document.querySelectorAll('[data-set-view]');
 function showView(){views.forEach(function(x){x.setAttribute('aria-pressed',String(x.dataset.setView===r.dataset.view))})}
@@ -115,10 +116,8 @@ function indexPage(items) {
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light;--bg:#f3f5f8;--surface:#ffffff;--code:#e9edf2;--ink:#1a2330;--muted:#5a6676;--line:#d5dbe3;--accent:#0a6c8f;--deck:#8b2d76;
---sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){${dark}}}
-:root[data-theme="dark"]{${dark}}
+${themes}
+:root{--deck:var(--vx-magenta);--sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace}
 *{box-sizing:border-box}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
@@ -129,9 +128,9 @@ main{max-width:1080px;margin:0 auto;padding:40px 20px 64px;display:flex;flex-dir
 .seg button:first-child{border-radius:7px 0 0 7px;margin-left:0}
 .seg button:last-child{border-radius:0 7px 7px 0}
 .seg button[aria-pressed="true"]{color:var(--accent);border-color:var(--accent);background:var(--code);position:relative}
-.tools button{font:inherit;font-size:12.5px;height:26px;padding:0 9px;border-radius:7px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer}
-.tools button:hover{border-color:var(--accent);color:var(--accent)}
-.tools button:focus-visible{outline:2px solid var(--accent);outline-offset:2px;position:relative}
+.tools button,.tools select{font:inherit;font-size:12.5px;height:26px;padding:0 9px;border-radius:7px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer}
+.tools button:hover,.tools select:hover{border-color:var(--accent);color:var(--accent)}
+.tools button:focus-visible,.tools select:focus-visible{outline:2px solid var(--accent);outline-offset:2px;position:relative}
 h1{font-size:28px;font-weight:600;margin:0 0 6px;text-wrap:balance}
 header p{margin:0;color:var(--muted);max-width:68ch}
 h2{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 12px}
@@ -185,7 +184,7 @@ ${early}
 <header>
 <div class="tools" id="tools" hidden>
 <span class="seg" role="group" aria-label="View"><button type="button" data-set-view="cards">Cards</button><button type="button" data-set-view="timeline">Timeline</button><button type="button" data-set-view="list">List</button></span>
-<button type="button" id="theme">Theme: Auto</button>
+<select id="theme" aria-label="Theme"><option value="auto">Theme: Auto</option>${themeNames.map(([id, name]) => `<option value="${id}">${esc(name)}</option>`).join('')}</select>
 </div>
 <h1>Narrated explanations and learning pages</h1>
 <p>One narrated slide deck and ${items.length} interactive pages on FPGA design. Each opens on its own; use the browser's back button to return here.</p>

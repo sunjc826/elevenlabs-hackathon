@@ -3,13 +3,15 @@
 //   node assemble.mjs <source.html> <output.html>   assemble one page anywhere
 //   node assemble.mjs --save <slug> <source.html>   keep it in the repo: visualizations/<slug>/{page.src.html,index.html}
 //   node assemble.mjs --all                         rebuild every saved page after a kit change
-// With the `shiki` package installed, listings are also highlighted here, at build time, with VS Code's
-// own grammars and its Light+ and Dark+ themes; the page receives finished tokens and stays dependency-free.
+// With the `shiki` package installed, listings are also tokenized here, at build time, with VS Code's
+// own grammars. The page receives tokens named by kind (kinds.mjs) and stays dependency-free; the
+// colours come from whichever theme of kit/themes.css is active, so no theme is baked into a page.
 // Without it the page falls back to the kit's small keyword highlighter.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
+import { kindOf } from './kinds.mjs'
 
 // The skill may be reached through a symlink; resolve it so the library is always the repo's.
 const here = dirname(realpathSync(fileURLToPath(import.meta.url)))
@@ -20,7 +22,7 @@ const fonts = '<link rel="preconnect" href="https://fonts.googleapis.com">\n'
   + '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n'
   + '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">'
 const kitScript = readFileSync(join(kit, 'kit.js'), 'utf8')
-const kitStyle = readFileSync(join(kit, 'kit.css'), 'utf8')
+const kitStyle = readFileSync(join(kit, 'themes.css'), 'utf8') + readFileSync(join(kit, 'kit.css'), 'utf8')
 
 // The listing parser lives in kit.js; run that file here (it stops before touching the DOM) to share it.
 const sandbox = {}
@@ -29,7 +31,6 @@ const { parseListing } = sandbox.vxKit
 
 // Kit language names -> Shiki grammar ids. Any other id Shiki bundles is passed through.
 const GRAMMAR = { verilog: 'system-verilog', sv: 'system-verilog', systemverilog: 'system-verilog', 'c++': 'cpp', js: 'javascript', ts: 'typescript', py: 'python', sh: 'bash', shell: 'bash', golang: 'go' }
-const THEMES = { light: 'light-plus', dark: 'dark-plus' }
 // Text under these TextMate scopes is never a symbol to link: the deepest scope decides,
 // except comments and strings, which win anywhere in the stack.
 const NOT_A_SYMBOL = /^(keyword|storage|constant\.numeric|constant\.language|punctuation|support\.type)\b/
@@ -38,45 +39,27 @@ try { shiki = await import('shiki') } catch { console.warn('shiki is not install
 let highlighter
 
 // Tokenize one whole code column (every chunk joined, so multi-line constructs keep their state).
-// Returns one flat [text, n, …] array per line, n = 2 * palette class + (1 if not linkable), or null.
-async function tokenize(code, lang, palette) {
+// Returns one flat [text, n, …] array per line, or null. n = 2 * k + (1 if not linkable), where k is 0
+// for plain text and otherwise 1 + the index of the token's kind in `kinds`, which grows as kinds turn up.
+async function tokenize(code, lang, kinds) {
   const id = GRAMMAR[lang] || lang
   if (!shiki || !id || !(id in shiki.bundledLanguages)) return null
-  highlighter ??= await shiki.createHighlighter({ themes: Object.values(THEMES), langs: [] })
+  // The theme only satisfies Shiki; nothing of it reaches the page.
+  highlighter ??= await shiki.createHighlighter({ themes: ['light-plus'], langs: [] })
   await highlighter.loadLanguage(id)
-  const coloured = highlighter.codeToTokensWithThemes(code, { lang: id, themes: THEMES })
-  const scoped = highlighter.codeToTokensBase(code, { lang: id, theme: THEMES.light, includeExplanation: 'scopeName' })
-  const defaults = Object.values(THEMES).map(t => highlighter.getTheme(t).fg.toLowerCase())
+  const scoped = highlighter.codeToTokensBase(code, { lang: id, theme: 'light-plus', includeExplanation: 'scopeName' })
   const lines = code.split('\n')
-  if (coloured.length !== lines.length || scoped.length !== lines.length) return null
-  return lines.map((line, i) => {
-    // Per character: its palette class and whether it may be linked. The two passes split tokens differently.
-    const cls = new Array(line.length).fill(0), solid = new Array(line.length).fill(0)
-    let at = 0
-    for (const token of coloured[i]) {
-      const { light, dark } = token.variants
-      const colours = [light.color, dark.color].map(c => (c || '').toLowerCase())
-      const style = light.fontStyle > 0 ? light.fontStyle : 0
-      let n = 0
-      if (style || colours.some((c, k) => c !== defaults[k])) {
-        const key = `${colours.join(' ')} ${style}`
-        if (!palette.has(key)) palette.set(key, palette.size + 1)
-        n = palette.get(key)
-      }
-      cls.fill(n, at, at += token.content.length)
-    }
-    at = 0
-    for (const token of scoped[i]) {
-      for (const piece of token.explanation) {
-        const scopes = piece.scopes.map(s => s.scopeName)
-        const fixed = scopes.some(s => /^(comment|string)\b/.test(s)) || NOT_A_SYMBOL.test(scopes.at(-1))
-        solid.fill(fixed ? 1 : 0, at, at += piece.content.length)
-      }
-    }
+  if (scoped.length !== lines.length) return null
+  return scoped.map(tokens => {
     const out = []
-    for (let a = 0, b; a < line.length; a = b) {
-      for (b = a + 1; b < line.length && cls[b] === cls[a] && solid[b] === solid[a]; b++);
-      out.push(line.slice(a, b), cls[a] * 2 + solid[a])
+    for (const piece of tokens.flatMap(token => token.explanation)) {
+      const scopes = piece.scopes.map(s => s.scopeName)
+      const kind = kindOf(scopes)
+      if (kind && !kinds.includes(kind)) kinds.push(kind)
+      const fixed = scopes.some(s => /^(comment|string)\b/.test(s)) || NOT_A_SYMBOL.test(scopes.at(-1))
+      const n = (kind ? kinds.indexOf(kind) + 1 : 0) * 2 + (fixed ? 1 : 0)
+      if (out.length && out.at(-1) === n) out[out.length - 2] += piece.content
+      else out.push(piece.content, n)
     }
     return out
   })
@@ -116,9 +99,8 @@ function backing(chunks, column, dir, page) {
   return { files, chunks: placed }
 }
 
-// Add a token block to every <vx-code>, and return the CSS for the colours they use.
+// Add a token block to every <vx-code>.
 async function pretokenize(page, src) {
-  const palette = new Map()
   const listings = [...page.matchAll(/<vx-code\b([^>]*)>\s*<script type="text\/plain">([\s\S]*?)<\/script>/g)]
   const sources = new Set()
   let out = '', last = 0, count = 0
@@ -133,14 +115,15 @@ async function pretokenize(page, src) {
       const lang = langs[Math.min(cols.length, langs.length - 1)] || ''
       cols.push({ lang, code: chunks.flatMap(c => c.cells[i] || []).join('\n') })
     })
-    const tokens = []
-    for (const col of cols) tokens.push(await tokenize(col.code, col.lang, palette))
+    const tokens = [], kinds = []
+    for (const col of cols) tokens.push(await tokenize(col.code, col.lang, kinds))
     out += page.slice(last, m.index + m[0].length)
     last = m.index + m[0].length
     const backed = backing(chunks, columns.indexOf('code'), dirname(src), src)
     if (Object.keys(backed.chunks).length) {
+      backed.kinds = []
       for (const [name, file] of Object.entries(backed.files)) {
-        file.tokens = await tokenize(file.lines.join('\n'), cols[0].lang, palette)
+        file.tokens = await tokenize(file.lines.join('\n'), cols[0].lang, backed.kinds)
         sources.add(name)
       }
       out += `\n<script type="application/json" data-vx-sources>${JSON.stringify(backed).replace(/</g, '\\u003c')}</script>`
@@ -148,15 +131,10 @@ async function pretokenize(page, src) {
     if (tokens.some(Boolean)) {
       count++
       // "<" is escaped so no token text can close the script element.
-      out += `\n<script type="application/json" data-vx-tokens>${JSON.stringify({ cols: tokens }).replace(/</g, '\\u003c')}</script>`
+      out += `\n<script type="application/json" data-vx-tokens>${JSON.stringify({ kinds, cols: tokens }).replace(/</g, '\\u003c')}</script>`
     }
   }
-  const css = [...palette].map(([key, n]) => {
-    const [light, dark, style] = key.split(' ')
-    const font = (style & 1 ? 'font-style:italic;' : '') + (style & 2 ? 'font-weight:600;' : '') + (style & 4 ? 'text-decoration:underline;' : '')
-    return `.vx-l .t${n}{--l:${light};--d:${dark};${font}}`
-  }).join('\n')
-  return { page: out + page.slice(last), css, count, sources: [...sources] }
+  return { page: out + page.slice(last), count, sources: [...sources] }
 }
 
 async function assemble(src, out) {
@@ -168,7 +146,7 @@ async function assemble(src, out) {
   const tokens = await pretokenize(page, src)
   page = tokens.page
   const parts = {
-    '<!--kit:head-->': `${fonts}\n<style>\n${kitStyle}${tokens.css ? `/* VS Code Light+ / Dark+ token colours used on this page */\n${tokens.css}\n` : ''}</style>`,
+    '<!--kit:head-->': `${fonts}\n<style>\n${kitStyle}</style>`,
     '<!--kit:script-->': `<script>\n${kitScript}</script>`,
   }
   for (const [marker, content] of Object.entries(parts)) {
